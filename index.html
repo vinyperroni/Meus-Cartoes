@@ -214,6 +214,15 @@
             </div>
           </div>
 
+          <!-- Devedores deste cartão (Cobrança rápida por cartão) -->
+          <div id="detailCardDebtorsBox" class="card-debtors-box hidden">
+            <div class="card-debtors-header">
+              <strong>Cobrança rápida deste cartão</strong>
+              <span>Clique para gerar o resumo exclusivo desta fatura no WhatsApp</span>
+            </div>
+            <div id="detailCardDebtors" class="card-debtors-list"></div>
+          </div>
+
           <div id="detailCardLaunches" class="launches-list"></div>
         </article>
       </section>
@@ -225,10 +234,15 @@
             <h2>Pessoas & Cobrança</h2>
             <p class="card-subtitle">Extrato individual, registro de Pix (total ou parcial) e mensagem pronta para WhatsApp.</p>
           </div>
-          <div class="filter-pills" id="peopleStatusFilters">
-            <button type="button" class="pill active" data-status="all">Todos</button>
-            <button type="button" class="pill" data-status="pending">Pendentes</button>
-            <button type="button" class="pill" data-status="paid">Quitados</button>
+          <div class="people-toolbar">
+            <select id="peopleCardFilter" class="input input-sm" aria-label="Filtrar cobranças por cartão">
+              <option value="">Todos os cartões</option>
+            </select>
+            <div class="filter-pills" id="peopleStatusFilters">
+              <button type="button" class="pill active" data-status="all">Todos</button>
+              <button type="button" class="pill" data-status="pending">Pendentes</button>
+              <button type="button" class="pill" data-status="paid">Quitados</button>
+            </div>
           </div>
         </div>
 
@@ -429,8 +443,23 @@
         <button type="button" class="icon-btn" data-close-modal="modalPersonDetail" aria-label="Fechar">✕</button>
       </div>
       <div class="modal-body">
+        <!-- Seletor de cartões para cobrança (Todos, 1 específico ou vários) -->
+        <div id="personCardFilterSection" class="person-card-filter hidden">
+          <div class="field-header-inline">
+            <label>Quais cartões incluir nesta cobrança?</label>
+            <span id="personCardFilterHint" class="card-subtitle">Toque em um cartão para cobrar só ele, ou combine vários</span>
+          </div>
+          <div id="personCardChips" class="chip-group"></div>
+          <div id="personGeneralPayOption" class="general-pay-toggle hidden">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="chkIncludeGeneralPay">
+              <span id="lblIncludeGeneralPay">Abater pagamentos gerais (sem cartão vinculado)</span>
+            </label>
+          </div>
+        </div>
+
         <div class="person-summary-bar">
-          <div><span>Total devido</span><strong id="pdTotal">R$ 0,00</strong></div>
+          <div><span id="pdTotalLabel">Total devido</span><strong id="pdTotal">R$ 0,00</strong></div>
           <div><span>Pago / Adiantado</span><strong id="pdPaid" class="text-success">R$ 0,00</strong></div>
           <div><span>Saldo a pagar</span><strong id="pdBalance" class="text-primary">R$ 0,00</strong></div>
         </div>
@@ -441,13 +470,30 @@
           <button type="button" id="btnTogglePayForm" class="btn btn-secondary">💸 Registrar Pix / Baixa</button>
         </div>
 
+        <!-- Modo de agrupamento quando há mais de 1 cartão selecionado -->
+        <div id="waGroupModeWrap" class="wa-group-bar hidden">
+          <span>Organizar extrato e texto:</span>
+          <div class="segmented" id="waGroupModeToggle">
+            <button type="button" class="seg-btn active" data-wa-group="card">Por cartão</button>
+            <button type="button" class="seg-btn" data-wa-group="category">Por categoria</button>
+          </div>
+        </div>
+
         <!-- Formulário inline de pagamento/antecipação -->
         <form id="formPayment" class="inline-pay-box hidden">
-          <div class="form-row-3">
+          <div class="form-row-2">
             <div class="field">
               <label for="payAmount">Valor recebido (R$)</label>
               <input type="text" id="payAmount" class="input" inputmode="decimal" required>
             </div>
+            <div class="field">
+              <label for="payCardId">Referente ao cartão</label>
+              <select id="payCardId" class="input">
+                <option value="">Geral (todos os cartões)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row-2">
             <div class="field">
               <label for="payDate">Data do Pix</label>
               <input type="date" id="payDate" class="input" required>
@@ -458,15 +504,15 @@
             </div>
           </div>
           <div class="inline-pay-actions">
-            <button type="button" id="btnFillFullBalance" class="btn btn-ghost btn-sm">Preencher saldo total</button>
+            <button type="button" id="btnFillFullBalance" class="btn btn-ghost btn-sm">Preencher saldo selecionado</button>
             <button type="submit" class="btn btn-success btn-sm">Confirmar recebimento</button>
           </div>
         </form>
 
         <div id="personStatementContent" class="statement-groups"></div>
 
-        <details class="whatsapp-preview-details">
-          <summary>Visualizar prévia do texto de cobrança</summary>
+        <details class="whatsapp-preview-details" open>
+          <summary>Prévia do texto de cobrança (WhatsApp)</summary>
           <pre id="whatsappTextPreview" class="whatsapp-preview"></pre>
         </details>
       </div>
