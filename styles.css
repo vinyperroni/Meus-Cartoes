@@ -1686,3 +1686,69 @@ body.dark .toast {
   font-size: 0.75rem;
   color: var(--text-muted);
 }
+
+
+/* ---------- Edição de Lançamentos (v4) ---------- */
+.edit-scope-box {
+  background: var(--primary-soft);
+  border: 1px solid var(--primary);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.edit-scope-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.edit-scope-header strong {
+  font-size: 0.84rem;
+  color: var(--text);
+}
+
+.edit-scope-header span {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.segmented-full {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+}
+
+.segmented-full .seg-btn {
+  padding: 7px 10px;
+  text-align: center;
+}
+
+.launch-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.statement-row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.icon-btn-xs {
+  width: 28px;
+  height: 28px;
+  font-size: 0.85rem;
+}
+
+/* Quando modalLaunch abre por cima de modalPersonDetail, fica na frente */
+#modalLaunch {
+  z-index: 70;
+}
+#modalRecurrence {
+  z-index: 70;
+}
