@@ -1,6 +1,8 @@
 Cartões & Rateio v2 — Web App / PWA integrado ao Firebase
 =========================================================
 
+
+
 Novos arquivos e alterações desta versão:
 - firebase-config.js  -> Cole aqui as chaves do seu projeto Firebase
 - firestore.rules     -> Regras de segurança para publicar no Firestore
