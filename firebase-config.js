@@ -1,5 +1,5 @@
 /* =========================================================
-   Configuração do Firebase — Cartões & Rateio
+   Configuração do Firebase — Cartões & Rateio - mal
    ---------------------------------------------------------
    1. Acesse https://console.firebase.google.com/
    2. Crie um projeto gratuito (plano Spark)
