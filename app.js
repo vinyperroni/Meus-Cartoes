@@ -2153,16 +2153,39 @@ function bindEvents() {
     switchTab('ajustes');
   });
 
-  // Tema
-  const savedTheme = localStorage.getItem(THEME_KEY);
-  if (savedTheme === 'dark') {
-    document.body.classList.add('dark');
-    document.getElementById('btnThemeToggle').textContent = '☀️';
+  // Tema (segue o sistema por padrão, com opção de troca manual)
+  const themeBtn = document.getElementById('btnThemeToggle');
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  const systemDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+  function applyTheme(isDark) {
+    document.body.classList.toggle('dark', isDark);
+    themeBtn.textContent = isDark ? '☀️' : '🌙';
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute('content', isDark ? '#111827' : '#4f46e5');
+    }
   }
-  document.getElementById('btnThemeToggle').addEventListener('click', () => {
-    const isDark = document.body.classList.toggle('dark');
-    localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
-    document.getElementById('btnThemeToggle').textContent = isDark ? '☀️' : '🌙';
+
+  const savedTheme = localStorage.getItem(THEME_KEY);
+  const initialDark = savedTheme ? savedTheme === 'dark' : systemDarkQuery.matches;
+  applyTheme(initialDark);
+
+  // Atualiza automaticamente se o celular/PC mudar de tema (quando não houver escolha manual)
+  systemDarkQuery.addEventListener('change', (e) => {
+    if (!localStorage.getItem(THEME_KEY)) {
+      applyTheme(e.matches);
+    }
+  });
+
+  themeBtn.addEventListener('click', () => {
+    const nextIsDark = !document.body.classList.contains('dark');
+    applyTheme(nextIsDark);
+    // Se voltar ao mesmo tema do sistema, remove a trava manual para seguir o aparelho de novo
+    if (nextIsDark === systemDarkQuery.matches) {
+      localStorage.removeItem(THEME_KEY);
+    } else {
+      localStorage.setItem(THEME_KEY, nextIsDark ? 'dark' : 'light');
+    }
   });
 
   // Troca de mês
