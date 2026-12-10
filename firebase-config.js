@@ -17,7 +17,11 @@ export const firebaseConfig = {
   measurementId: "G-MHPM12E2E5"
 };
 
-export const ALLOWED_EMAILS = ["viniciusamado7@gmail.com"];
+export const ALLOWED_EMAILS = [
+  "viniciusamado7@gmail.com",
+  "igluanne13@gmail.com",
+  "igorlukas2004@gmail.com"
+];
 
 /**
  * (Opcional) Lista de e-mails permitidos no front-end.
