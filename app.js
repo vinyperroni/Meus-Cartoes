@@ -374,7 +374,7 @@ function buildDemoState() {
 }
 
 function createPurchaseInState(targetState, opts) {
-  const purchaseId = uid('pur');
+  const purchaseId = opts.purchase_id || uid('pur');
   const sign = opts.tipo === 'estorno' ? -1 : 1;
   const totalParcelas = Math.max(1, Math.min(36, Number(opts.total_parcelas) || 1));
 
@@ -427,7 +427,11 @@ let personModalSelectedCardIds = null; // null = Todos os cartões; Array = sele
 let personModalGroupByCard = true;     // true = agrupa por cartão; false = por categoria
 let personModalIncludeGeneralPayments = false;
 
-// Modal de Novo Lançamento
+// Modal de Novo / Editar Lançamento
+let launchEditEntryId = null;     // null = novo lançamento; string = editando lançamento existente
+let launchEditCompraId = null;    // compra_id do lançamento em edição (se houver)
+let launchEditScope = 'purchase'; // 'purchase' (compra inteira) | 'single' (apenas este item)
+let launchEditHasSiblings = false;
 let launchSelectedCardId = null;
 let launchSelectedPeopleIds = [];
 let launchSplitMode = 'equal';
@@ -1060,9 +1064,14 @@ function renderLaunchRowHtml(item) {
   const splitBadge = item.rateio_total_pessoas > 1
     ? `<span class="badge badge-neutral">Rateio ${item.rateio_total_pessoas}x</span>`
     : '';
-  const deleteBtn = item.is_recorrencia
-    ? `<span class="badge badge-neutral" title="Edite na aba Ajustes > Recorrências">Recorrência</span>`
-    : `<button type="button" class="icon-btn icon-btn-danger" data-delete-entry="${item.id}" title="Excluir lançamento">🗑️</button>`;
+  const actionBtns = item.is_recorrencia
+    ? `<div class="launch-actions">
+        <button type="button" class="icon-btn" data-edit-rec="${item.recorrencia_id}" title="Editar recorrência">✏️</button>
+      </div>`
+    : `<div class="launch-actions">
+        <button type="button" class="icon-btn" data-edit-entry="${item.id}" title="Alterar lançamento">✏️</button>
+        <button type="button" class="icon-btn icon-btn-danger" data-delete-entry="${item.id}" title="Excluir lançamento">🗑️</button>
+      </div>`;
 
   return `
     <div class="launch-item">
@@ -1081,7 +1090,7 @@ function renderLaunchRowHtml(item) {
       </div>
       <div class="launch-right">
         <span class="launch-amount ${item.valor_centavos < 0 ? 'negative' : ''}">${formatMoney(item.valor_centavos)}</span>
-        ${deleteBtn}
+        ${actionBtns}
       </div>
     </div>
   `;
@@ -1584,13 +1593,19 @@ function renderPersonDetailModal(syncPayInputs = false) {
               ? ' (Fixo)'
               : (item.total_parcelas > 1 ? ` (${item.parcela_atual}/${item.total_parcelas})` : '');
             const split = item.rateio_total_pessoas > 1 && !item.is_recorrencia ? ' • Rateio' : '';
+            const editAttr = item.is_recorrencia
+              ? `data-edit-rec="${item.recorrencia_id}" title="Editar recorrência"`
+              : `data-edit-entry="${item.id}" title="Alterar lançamento"`;
             return `
               <div class="statement-row">
                 <div>
                   <strong>${escapeHtml(item.descricao)}${extra}</strong>
                   <span class="text-muted">${split}</span>
                 </div>
-                <strong>${formatMoney(item.valor_centavos)}</strong>
+                <div class="statement-row-right">
+                  <strong>${formatMoney(item.valor_centavos)}</strong>
+                  <button type="button" class="icon-btn icon-btn-xs" ${editAttr}>✏️</button>
+                </div>
               </div>
             `;
           }).join('')}
@@ -1652,13 +1667,19 @@ function renderStatementGroup(title, items, showCardName = true) {
         const extra = item.total_parcelas > 1 ? ` (${item.parcela_atual}/${item.total_parcelas})` : '';
         const split = item.rateio_total_pessoas > 1 && !item.is_recorrencia ? ' • Rateio' : '';
         const cardPart = showCardName && card ? ` • ${escapeHtml(card.nome)}` : '';
+        const editAttr = item.is_recorrencia
+          ? `data-edit-rec="${item.recorrencia_id}" title="Editar recorrência"`
+          : `data-edit-entry="${item.id}" title="Alterar lançamento"`;
         return `
           <div class="statement-row">
             <div>
               <strong>${escapeHtml(item.descricao)}${extra}</strong>
               <span class="text-muted">${cardPart}${split}</span>
             </div>
-            <strong>${formatMoney(item.valor_centavos)}</strong>
+            <div class="statement-row-right">
+              <strong>${formatMoney(item.valor_centavos)}</strong>
+              <button type="button" class="icon-btn icon-btn-xs" ${editAttr}>✏️</button>
+            </div>
           </div>
         `;
       }).join('')}
@@ -1808,12 +1829,51 @@ function renderSettingsTab() {
   `).join('');
 }
 
-// ---------- MODAL DE NOVO LANÇAMENTO INTELIGENTE ----------
+// ---------- MODAL DE NOVO / EDITAR LANÇAMENTO INTELIGENTE ----------
+function syncLaunchModalModeUI() {
+  const isEditing = Boolean(launchEditEntryId);
+  const isSingleEdit = isEditing && launchEditScope === 'single';
+
+  document.getElementById('modalLaunchTitle').textContent = isEditing ? 'Alterar Lançamento' : 'Novo Lançamento';
+  document.getElementById('btnSubmitLaunch').textContent = isEditing ? 'Salvar alterações' : 'Salvar lançamento';
+
+  const scopeBox = document.getElementById('launchEditScopeBox');
+  if (isEditing && launchEditHasSiblings) {
+    scopeBox.classList.remove('hidden');
+    document.querySelectorAll('#launchEditScopeToggle .seg-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.editScope === launchEditScope);
+    });
+  } else {
+    scopeBox.classList.add('hidden');
+  }
+
+  document.getElementById('lblLaunchAmount').textContent = isSingleEdit ? 'Valor deste item (R$)' : 'Valor Total (R$)';
+  document.getElementById('lblLaunchFirstComp').textContent = isSingleEdit ? 'Fatura (Competência)' : '1ª Fatura (Competência)';
+  document.getElementById('lblLaunchPeople').textContent = isSingleEdit
+    ? 'Quem paga este item? (selecione 1 pessoa)'
+    : 'Quem paga? (selecione 1 ou mais para rateio)';
+
+  const instField = document.getElementById('launchInstallmentsField');
+  const instInput = document.getElementById('launchInstallments');
+  if (isSingleEdit) {
+    instField.classList.add('hidden');
+    instInput.required = false;
+  } else {
+    instField.classList.remove('hidden');
+    instInput.required = true;
+  }
+}
+
 function openLaunchModal() {
   if (!state.cards.length || !state.people.length) {
     showToast('Cadastre ao menos um cartão e uma pessoa em Ajustes.');
     return;
   }
+
+  launchEditEntryId = null;
+  launchEditCompraId = null;
+  launchEditScope = 'purchase';
+  launchEditHasSiblings = false;
 
   document.getElementById('formLaunch').reset();
   document.getElementById('launchDate').value = getTodayISO();
@@ -1831,11 +1891,126 @@ function openLaunchModal() {
     card ? card.dia_fechamento : 10
   );
 
+  syncLaunchModalModeUI();
   renderLaunchCardChips();
   renderLaunchPeopleChips();
   updateLaunchPreviews();
   openModal('modalLaunch');
   setTimeout(() => document.getElementById('launchAmount').focus(), 60);
+}
+
+function populateLaunchFormForEdit(entry, scope) {
+  const siblings = entry.compra_id
+    ? state.entries.filter((e) => e.compra_id === entry.compra_id)
+    : [entry];
+  const purchase = entry.compra_id
+    ? state.purchases.find((p) => p.id === entry.compra_id)
+    : null;
+
+  launchEditScope = scope;
+
+  // Garante que a categoria exista no select (caso contrário usa Outros)
+  const catSel = document.getElementById('launchCategory');
+  const catVal = (scope === 'purchase' && purchase ? purchase.categoria : entry.categoria) || 'Outros';
+  const hasCat = Array.from(catSel.options).some((o) => o.value === catVal);
+  catSel.value = hasCat ? catVal : 'Outros';
+
+  if (scope === 'single') {
+    const tipo = entry.tipo === 'estorno' || entry.valor_centavos < 0
+      ? 'estorno'
+      : (entry.tipo || 'compra');
+
+    document.getElementById('launchAmount').value = formatMoneyPlain(Math.abs(entry.valor_centavos));
+    document.getElementById('launchType').value = tipo;
+    document.getElementById('launchDesc').value = entry.descricao || '';
+    document.getElementById('launchDate').value = entry.data_compra || getTodayISO();
+    document.getElementById('launchFirstComp').value = entry.competencia || currentComp;
+    document.getElementById('launchInstallments').value = 1;
+
+    launchSelectedCardId = entry.cartao_id || (state.cards[0] ? state.cards[0].id : null);
+    launchSelectedPeopleIds = entry.pessoa_id ? [entry.pessoa_id] : [];
+    launchSplitMode = 'equal';
+    launchCustomValues = {};
+  } else {
+    // Reconstroi dados completos da compra (somando parcelas e cotas por pessoa)
+    const totalsByPerson = new Map();
+    let earliestComp = entry.competencia || currentComp;
+    let maxParcelas = entry.total_parcelas || 1;
+
+    siblings.forEach((s) => {
+      const pid = s.pessoa_id;
+      totalsByPerson.set(pid, (totalsByPerson.get(pid) || 0) + Math.abs(s.valor_centavos));
+      if (s.competencia && s.competencia < earliestComp) earliestComp = s.competencia;
+      if ((s.total_parcelas || 1) > maxParcelas) maxParcelas = s.total_parcelas;
+    });
+
+    const totalAbs = Array.from(totalsByPerson.values()).reduce((acc, v) => acc + v, 0);
+    const tipo = (purchase && purchase.tipo)
+      || (entry.tipo === 'estorno' || entry.valor_centavos < 0 ? 'estorno' : (entry.tipo || 'compra'));
+
+    document.getElementById('launchAmount').value = formatMoneyPlain(totalAbs);
+    document.getElementById('launchType').value = tipo;
+    document.getElementById('launchDesc').value = (purchase && purchase.descricao) || entry.descricao || '';
+    document.getElementById('launchDate').value = (purchase && purchase.data_compra) || entry.data_compra || getTodayISO();
+    document.getElementById('launchFirstComp').value = (purchase && purchase.primeira_comp) || earliestComp;
+    document.getElementById('launchInstallments').value = (purchase && purchase.total_parcelas) || maxParcelas;
+
+    launchSelectedCardId = (purchase && purchase.cartao_id) || entry.cartao_id || (state.cards[0] ? state.cards[0].id : null);
+    launchSelectedPeopleIds = Array.from(totalsByPerson.keys()).filter((pid) => Boolean(getPersonById(pid)));
+
+    // Detecta se o rateio original era igual ou personalizado
+    if (launchSelectedPeopleIds.length > 1) {
+      const equalRef = splitEquallyCents(totalAbs, launchSelectedPeopleIds.length);
+      const actualVals = launchSelectedPeopleIds.map((pid) => totalsByPerson.get(pid) || 0);
+      const isEqual = actualVals.every((v, idx) => Math.abs(v - equalRef[idx]) <= 1);
+      if (isEqual) {
+        launchSplitMode = 'equal';
+        launchCustomValues = {};
+      } else {
+        launchSplitMode = 'custom';
+        launchCustomValues = {};
+        launchSelectedPeopleIds.forEach((pid) => {
+          launchCustomValues[pid] = formatMoneyPlain(totalsByPerson.get(pid) || 0);
+        });
+      }
+    } else {
+      launchSplitMode = 'equal';
+      launchCustomValues = {};
+    }
+  }
+
+  syncLaunchModalModeUI();
+  renderLaunchCardChips();
+  renderLaunchPeopleChips();
+  updateLaunchPreviews();
+}
+
+function openEditLaunchModal(entryId) {
+  const entry = state.entries.find((e) => e.id === entryId);
+  if (!entry) {
+    showToast('Lançamento não encontrado.');
+    return;
+  }
+
+  const siblings = entry.compra_id
+    ? state.entries.filter((e) => e.compra_id === entry.compra_id)
+    : [entry];
+
+  launchEditEntryId = entry.id;
+  launchEditCompraId = entry.compra_id || null;
+  launchEditHasSiblings = siblings.length > 1 || entry.total_parcelas > 1 || entry.rateio_total_pessoas > 1;
+
+  const hintEl = document.getElementById('launchEditScopeHint');
+  if (launchEditHasSiblings) {
+    const parcInfo = entry.total_parcelas > 1 ? `Parcela ${entry.parcela_atual}/${entry.total_parcelas}` : 'Item único';
+    const person = getPersonById(entry.pessoa_id);
+    const personTxt = person ? ` (${person.nome})` : '';
+    hintEl.textContent = `${parcInfo}${personTxt} • Escolha alterar toda a compra ou apenas este item.`;
+  }
+
+  document.getElementById('formLaunch').reset();
+  populateLaunchFormForEdit(entry, 'purchase');
+  openModal('modalLaunch');
 }
 
 function renderLaunchCardChips() {
@@ -1849,6 +2024,7 @@ function renderLaunchCardChips() {
 }
 
 function renderLaunchPeopleChips() {
+  const isSingleEdit = Boolean(launchEditEntryId) && launchEditScope === 'single';
   const wrap = document.getElementById('launchPeopleChips');
   wrap.innerHTML = state.people.map((p) => `
     <button type="button" class="chip ${launchSelectedPeopleIds.includes(p.id) ? 'selected' : ''}" data-launch-person="${p.id}">
@@ -1857,7 +2033,7 @@ function renderLaunchPeopleChips() {
   `).join('');
 
   const toggle = document.getElementById('splitModeToggle');
-  if (launchSelectedPeopleIds.length > 1) {
+  if (!isSingleEdit && launchSelectedPeopleIds.length > 1) {
     toggle.classList.remove('hidden');
     toggle.querySelectorAll('.seg-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.split === launchSplitMode);
@@ -1871,8 +2047,9 @@ function renderLaunchPeopleChips() {
 }
 
 function renderCustomSplitInputs() {
+  const isSingleEdit = Boolean(launchEditEntryId) && launchEditScope === 'single';
   const box = document.getElementById('customSplitContainer');
-  if (launchSelectedPeopleIds.length <= 1 || launchSplitMode !== 'custom') {
+  if (isSingleEdit || launchSelectedPeopleIds.length <= 1 || launchSplitMode !== 'custom') {
     box.classList.add('hidden');
     box.innerHTML = '';
     return;
@@ -1898,23 +2075,32 @@ function renderCustomSplitInputs() {
 }
 
 function updateLaunchPreviews() {
+  const isSingleEdit = Boolean(launchEditEntryId) && launchEditScope === 'single';
   const totalCents = parseMoneyToCents(document.getElementById('launchAmount').value);
-  const parcelas = Math.max(1, Math.min(36, Number(document.getElementById('launchInstallments').value) || 1));
   const firstComp = document.getElementById('launchFirstComp').value || currentComp;
-  const lastComp = addMonths(firstComp, parcelas - 1);
-
   const instEl = document.getElementById('installmentPreview');
-  if (totalCents > 0) {
-    const parcCents = Math.round(totalCents / parcelas);
-    if (parcelas > 1) {
-      instEl.textContent = `${parcelas}x de ${formatMoney(parcCents)} (${formatCompShort(firstComp)} a ${formatCompShort(lastComp)})`;
-    } else {
-      instEl.textContent = `1x à vista de ${formatMoney(totalCents)} na fatura de ${formatCompShort(firstComp)}.`;
-    }
+
+  if (isSingleEdit) {
+    const entry = state.entries.find((e) => e.id === launchEditEntryId);
+    const parcLabel = entry && entry.total_parcelas > 1
+      ? `Parcela ${entry.parcela_atual}/${entry.total_parcelas}`
+      : 'Item individual';
+    instEl.textContent = `${parcLabel}: somente este lançamento será alterado na fatura de ${formatCompShort(firstComp)} (${formatMoney(totalCents)}).`;
   } else {
-    instEl.textContent = parcelas > 1
-      ? `${parcelas} parcelas de ${formatCompShort(firstComp)} a ${formatCompShort(lastComp)}.`
-      : `1x à vista na fatura de ${formatCompShort(firstComp)}.`;
+    const parcelas = Math.max(1, Math.min(36, Number(document.getElementById('launchInstallments').value) || 1));
+    const lastComp = addMonths(firstComp, parcelas - 1);
+    if (totalCents > 0) {
+      const parcCents = Math.round(totalCents / parcelas);
+      if (parcelas > 1) {
+        instEl.textContent = `${parcelas}x de ${formatMoney(parcCents)} (${formatCompShort(firstComp)} a ${formatCompShort(lastComp)})`;
+      } else {
+        instEl.textContent = `1x à vista de ${formatMoney(totalCents)} na fatura de ${formatCompShort(firstComp)}.`;
+      }
+    } else {
+      instEl.textContent = parcelas > 1
+        ? `${parcelas} parcelas de ${formatCompShort(firstComp)} a ${formatCompShort(lastComp)}.`
+        : `1x à vista na fatura de ${formatCompShort(firstComp)}.`;
+    }
   }
 
   const splitEl = document.getElementById('splitPreview');
@@ -1923,7 +2109,7 @@ function updateLaunchPreviews() {
     return;
   }
 
-  if (launchSelectedPeopleIds.length === 1) {
+  if (isSingleEdit || launchSelectedPeopleIds.length === 1) {
     const p = getPersonById(launchSelectedPeopleIds[0]);
     splitEl.textContent = `100% atribuído a ${p ? p.nome : ''}.`;
     return;
@@ -2153,7 +2339,7 @@ function bindEvents() {
     switchTab('ajustes');
   });
 
-  // Tema (segue o sistema por padrão, com opção de troca manual)
+  // Tema (segue automaticamente o modo escuro do dispositivo, com opção de troca manual)
   const themeBtn = document.getElementById('btnThemeToggle');
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
   const systemDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -2167,10 +2353,8 @@ function bindEvents() {
   }
 
   const savedTheme = localStorage.getItem(THEME_KEY);
-  const initialDark = savedTheme ? savedTheme === 'dark' : systemDarkQuery.matches;
-  applyTheme(initialDark);
+  applyTheme(savedTheme ? savedTheme === 'dark' : systemDarkQuery.matches);
 
-  // Atualiza automaticamente se o celular/PC mudar de tema (quando não houver escolha manual)
   systemDarkQuery.addEventListener('change', (e) => {
     if (!localStorage.getItem(THEME_KEY)) {
       applyTheme(e.matches);
@@ -2180,7 +2364,6 @@ function bindEvents() {
   themeBtn.addEventListener('click', () => {
     const nextIsDark = !document.body.classList.contains('dark');
     applyTheme(nextIsDark);
-    // Se voltar ao mesmo tema do sistema, remove a trava manual para seguir o aparelho de novo
     if (nextIsDark === systemDarkQuery.matches) {
       localStorage.removeItem(THEME_KEY);
     } else {
@@ -2324,26 +2507,41 @@ function bindEvents() {
     showToast('Diferença lançada! Fatura fechada no centavo.');
   });
 
-  // Interações do Modal de Novo Lançamento
+  // Interações do Modal de Novo / Editar Lançamento
+  document.getElementById('launchEditScopeToggle').addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn || !launchEditEntryId) return;
+    const nextScope = btn.dataset.editScope;
+    if (nextScope === launchEditScope) return;
+    const entry = state.entries.find((x) => x.id === launchEditEntryId);
+    if (!entry) return;
+    populateLaunchFormForEdit(entry, nextScope);
+  });
+
   document.getElementById('launchCardChips').addEventListener('click', (e) => {
     const chip = e.target.closest('[data-launch-card]');
     if (!chip) return;
     launchSelectedCardId = chip.dataset.launchCard;
-    const card = getCardById(launchSelectedCardId);
-    document.getElementById('launchFirstComp').value = suggestCompetence(
-      document.getElementById('launchDate').value,
-      card ? card.dia_fechamento : 10
-    );
+    // Só recalcula competência automaticamente ao criar novo lançamento (evita mover mês acidentalmente na edição)
+    if (!launchEditEntryId) {
+      const card = getCardById(launchSelectedCardId);
+      document.getElementById('launchFirstComp').value = suggestCompetence(
+        document.getElementById('launchDate').value,
+        card ? card.dia_fechamento : 10
+      );
+    }
     renderLaunchCardChips();
     updateLaunchPreviews();
   });
 
   document.getElementById('launchDate').addEventListener('change', (e) => {
-    const card = getCardById(launchSelectedCardId);
-    document.getElementById('launchFirstComp').value = suggestCompetence(
-      e.target.value,
-      card ? card.dia_fechamento : 10
-    );
+    if (!launchEditEntryId) {
+      const card = getCardById(launchSelectedCardId);
+      document.getElementById('launchFirstComp').value = suggestCompetence(
+        e.target.value,
+        card ? card.dia_fechamento : 10
+      );
+    }
     updateLaunchPreviews();
   });
 
@@ -2358,7 +2556,12 @@ function bindEvents() {
     const chip = e.target.closest('[data-launch-person]');
     if (!chip) return;
     const pid = chip.dataset.launchPerson;
-    if (launchSelectedPeopleIds.includes(pid)) {
+    const isSingleEdit = Boolean(launchEditEntryId) && launchEditScope === 'single';
+
+    if (isSingleEdit) {
+      // No modo "Apenas este item", seleciona exatamente 1 pessoa
+      launchSelectedPeopleIds = [pid];
+    } else if (launchSelectedPeopleIds.includes(pid)) {
       launchSelectedPeopleIds = launchSelectedPeopleIds.filter((id) => id !== pid);
       delete launchCustomValues[pid];
     } else {
@@ -2384,7 +2587,7 @@ function bindEvents() {
     updateLaunchPreviews();
   });
 
-  // Salvar Novo Lançamento
+  // Salvar Novo Lançamento ou Alterações
   document.getElementById('formLaunch').addEventListener('submit', (e) => {
     e.preventDefault();
     const totalCents = parseMoneyToCents(document.getElementById('launchAmount').value);
@@ -2393,7 +2596,6 @@ function bindEvents() {
     const tipo = document.getElementById('launchType').value;
     const dataCompra = document.getElementById('launchDate').value;
     const firstComp = document.getElementById('launchFirstComp').value;
-    const parcelas = Math.max(1, Math.min(36, Number(document.getElementById('launchInstallments').value) || 1));
 
     if (totalCents <= 0) {
       showToast('Informe um valor maior que zero.');
@@ -2407,6 +2609,50 @@ function bindEvents() {
       showToast('Selecione ao menos uma pessoa.');
       return;
     }
+
+    // MODO 1: Editando apenas 1 item individual
+    if (launchEditEntryId && launchEditScope === 'single') {
+      const idx = state.entries.findIndex((x) => x.id === launchEditEntryId);
+      if (idx < 0) {
+        showToast('Lançamento não encontrado.');
+        return;
+      }
+      const sign = tipo === 'estorno' ? -1 : 1;
+      state.entries[idx] = {
+        ...state.entries[idx],
+        cartao_id: launchSelectedCardId,
+        pessoa_id: launchSelectedPeopleIds[0],
+        descricao: desc,
+        categoria,
+        tipo,
+        data_compra: dataCompra,
+        competencia: firstComp,
+        valor_centavos: sign * Math.abs(totalCents)
+      };
+
+      // Atualiza valor_total da compra-mãe se ela existir
+      const compraId = state.entries[idx].compra_id;
+      if (compraId) {
+        const pIdx = state.purchases.findIndex((p) => p.id === compraId);
+        if (pIdx >= 0) {
+          const sumEntries = state.entries
+            .filter((x) => x.compra_id === compraId)
+            .reduce((acc, x) => acc + x.valor_centavos, 0);
+          state.purchases[pIdx].valor_total = sumEntries;
+        }
+      }
+
+      launchEditEntryId = null;
+      launchEditCompraId = null;
+      saveState();
+      closeModal('modalLaunch');
+      renderAll();
+      showToast('Lançamento atualizado!');
+      return;
+    }
+
+    // MODO 2: Novo lançamento OU Edição da compra inteira
+    const parcelas = Math.max(1, Math.min(36, Number(document.getElementById('launchInstallments').value) || 1));
 
     let shares = [];
     if (launchSelectedPeopleIds.length === 1) {
@@ -2428,7 +2674,20 @@ function bindEvents() {
       }
     }
 
+    const wasEditing = Boolean(launchEditEntryId);
+    const preservedCompraId = launchEditCompraId;
+
+    if (wasEditing) {
+      if (preservedCompraId) {
+        state.entries = state.entries.filter((x) => x.compra_id !== preservedCompraId);
+        state.purchases = state.purchases.filter((x) => x.id !== preservedCompraId);
+      } else {
+        state.entries = state.entries.filter((x) => x.id !== launchEditEntryId);
+      }
+    }
+
     createPurchaseInState(state, {
+      purchase_id: preservedCompraId || undefined,
       cartao_id: launchSelectedCardId,
       descricao: desc,
       categoria,
@@ -2440,11 +2699,20 @@ function bindEvents() {
       shares
     });
 
+    launchEditEntryId = null;
+    launchEditCompraId = null;
     saveState();
-    currentComp = firstComp;
+    if (!wasEditing) {
+      currentComp = firstComp;
+    }
     closeModal('modalLaunch');
     renderAll();
-    showToast(parcelas > 1 ? `Lançamento salvo em ${parcelas} parcelas!` : 'Lançamento salvo!');
+
+    if (wasEditing) {
+      showToast(parcelas > 1 ? `Compra atualizada (${parcelas} parcelas)!` : 'Lançamento atualizado!');
+    } else {
+      showToast(parcelas > 1 ? `Lançamento salvo em ${parcelas} parcelas!` : 'Lançamento salvo!');
+    }
   });
 
   // Ações no Modal da Pessoa (WhatsApp e Pagamento)
@@ -2699,6 +2967,12 @@ function bindEvents() {
     const personEl = e.target.closest('[data-open-person]');
     if (personEl) {
       openPersonDetailModal(personEl.dataset.openPerson, null);
+      return;
+    }
+
+    const editEntryBtn = e.target.closest('[data-edit-entry]');
+    if (editEntryBtn) {
+      openEditLaunchModal(editEntryBtn.dataset.editEntry);
       return;
     }
 
