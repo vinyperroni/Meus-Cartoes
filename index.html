@@ -18,6 +18,8 @@
       var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
       if (saved === 'dark' || (!saved && prefersDark)) {
         document.body.classList.add('dark');
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', '#111827');
       }
     })();
   </script>
@@ -361,9 +363,21 @@
         <button type="button" class="icon-btn" data-close-modal="modalLaunch" aria-label="Fechar">✕</button>
       </div>
       <form id="formLaunch" class="modal-body">
+        <!-- Seletor de escopo ao editar compras parceladas ou rateadas -->
+        <div id="launchEditScopeBox" class="edit-scope-box hidden">
+          <div class="edit-scope-header">
+            <strong>Escopo da alteração</strong>
+            <span id="launchEditScopeHint">Este lançamento faz parte de um parcelamento ou rateio.</span>
+          </div>
+          <div class="segmented segmented-full" id="launchEditScopeToggle">
+            <button type="button" class="seg-btn active" data-edit-scope="purchase">Compra inteira (parcelas/rateio)</button>
+            <button type="button" class="seg-btn" data-edit-scope="single">Apenas este item</button>
+          </div>
+        </div>
+
         <div class="form-row-2">
           <div class="field">
-            <label for="launchAmount">Valor Total (R$)</label>
+            <label for="launchAmount" id="lblLaunchAmount">Valor Total (R$)</label>
             <input type="text" id="launchAmount" class="input input-money" inputmode="decimal" placeholder="0,00" required>
           </div>
           <div class="field">
@@ -402,16 +416,16 @@
           <div id="launchCardChips" class="chip-group"></div>
         </div>
 
-        <div class="form-row-3">
+        <div class="form-row-3" id="launchDatesRow">
           <div class="field">
             <label for="launchDate">Data da compra</label>
             <input type="date" id="launchDate" class="input" required>
           </div>
           <div class="field">
-            <label for="launchFirstComp">1ª Fatura (Competência)</label>
+            <label for="launchFirstComp" id="lblLaunchFirstComp">1ª Fatura (Competência)</label>
             <input type="month" id="launchFirstComp" class="input" required>
           </div>
-          <div class="field">
+          <div class="field" id="launchInstallmentsField">
             <label for="launchInstallments">Parcelas (1x a 36x)</label>
             <input type="number" id="launchInstallments" class="input" min="1" max="36" value="1" required>
           </div>
@@ -421,7 +435,7 @@
 
         <div class="field">
           <div class="field-header-inline">
-            <label>Quem paga? (selecione 1 ou mais para rateio)</label>
+            <label id="lblLaunchPeople">Quem paga? (selecione 1 ou mais para rateio)</label>
             <div id="splitModeToggle" class="segmented hidden">
               <button type="button" class="seg-btn active" data-split="equal">Dividir igual</button>
               <button type="button" class="seg-btn" data-split="custom">Personalizado</button>
@@ -435,7 +449,7 @@
 
         <div class="modal-footer">
           <button type="button" class="btn btn-ghost" data-close-modal="modalLaunch">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Salvar lançamento</button>
+          <button type="submit" id="btnSubmitLaunch" class="btn btn-primary">Salvar lançamento</button>
         </div>
       </form>
     </div>
