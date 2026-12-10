@@ -417,9 +417,15 @@ function createPurchaseInState(targetState, opts) {
 let state = loadLocalState();
 let currentComp = getCurrentComp();
 let activeTab = 'dashboard';
+const NO_CARD_KEY = '__none__';
+
 let selectedCardId = null;
 let peopleStatusFilter = 'all';
+let peopleCardFilter = ''; // '' = Todos os cartões, ou card.id / NO_CARD_KEY
 let activePersonModalId = null;
+let personModalSelectedCardIds = null; // null = Todos os cartões; Array = seleção específica
+let personModalGroupByCard = true;     // true = agrupa por cartão; false = por categoria
+let personModalIncludeGeneralPayments = false;
 
 // Modal de Novo Lançamento
 let launchSelectedCardId = null;
@@ -717,6 +723,51 @@ function getHolderPerson() {
   return state.people.find((p) => p.eh_titular) || state.people[0] || null;
 }
 
+function getItemCardKey(item) {
+  return item.cartao_id || NO_CARD_KEY;
+}
+
+function getCardLabelByKey(key) {
+  if (!key || key === NO_CARD_KEY) return 'Sem cartão / Fixos';
+  const c = getCardById(key);
+  return c ? c.nome : 'Cartão removido';
+}
+
+function getCardColorByKey(key) {
+  if (!key || key === NO_CARD_KEY) return '#64748b';
+  const c = getCardById(key);
+  return c ? c.cor : '#64748b';
+}
+
+function getPersonCardBreakdown(personData) {
+  const map = new Map();
+  (personData.items || []).forEach((item) => {
+    const key = getItemCardKey(item);
+    if (!map.has(key)) {
+      const card = key === NO_CARD_KEY ? null : getCardById(key);
+      map.set(key, {
+        key,
+        card,
+        label: getCardLabelByKey(key),
+        color: getCardColorByKey(key),
+        total: 0,
+        items: []
+      });
+    }
+    const group = map.get(key);
+    group.items.push(item);
+    group.total += item.valor_centavos;
+  });
+
+  const orderIndex = (key) => {
+    if (key === NO_CARD_KEY) return 9999;
+    const idx = state.cards.findIndex((c) => c.id === key);
+    return idx >= 0 ? idx : 9998;
+  };
+
+  return Array.from(map.values()).sort((a, b) => orderIndex(a.key) - orderIndex(b.key));
+}
+
 function getMonthItems(comp) {
   const items = state.entries
     .filter((e) => e.competencia === comp)
@@ -861,18 +912,29 @@ function renderAll() {
   renderSettingsTab();
   renderCloudSettingsCard();
   populateFilterDropdowns();
+  if (activePersonModalId && !document.getElementById('modalPersonDetail').classList.contains('hidden')) {
+    renderPersonDetailModal(false);
+  }
 }
 
 function populateFilterDropdowns() {
   const selCard = document.getElementById('filterCard');
   const selPerson = document.getElementById('filterPerson');
+  const selPeopleCard = document.getElementById('peopleCardFilter');
   const prevCard = selCard.value;
   const prevPerson = selPerson.value;
+  const prevPeopleCard = peopleCardFilter;
 
-  selCard.innerHTML = `<option value="">Todos os cartões</option>` +
+  const cardOptions = `<option value="">Todos os cartões</option>` +
     state.cards.map((c) => `<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('');
+
+  selCard.innerHTML = cardOptions;
   selPerson.innerHTML = `<option value="">Todas as pessoas</option>` +
     state.people.map((p) => `<option value="${p.id}">${escapeHtml(p.nome)}</option>`).join('');
+  if (selPeopleCard) {
+    selPeopleCard.innerHTML = cardOptions + `<option value="${NO_CARD_KEY}">Sem cartão / Fixos</option>`;
+    selPeopleCard.value = prevPeopleCard;
+  }
 
   selCard.value = prevCard;
   selPerson.value = prevPerson;
@@ -1074,6 +1136,54 @@ function renderCardDetailPanel(summary) {
   document.getElementById('recAppTotal').textContent = formatMoney(info.total);
   updateReconcileDiff(info.total);
 
+  // Bloco de cobrança rápida por devedor deste cartão
+  const debtorsBox = document.getElementById('detailCardDebtorsBox');
+  const debtorsList = document.getElementById('detailCardDebtors');
+  const holder = getHolderPerson();
+  const holderId = holder ? holder.id : null;
+
+  const debtorsMap = new Map();
+  cardItems.forEach((item) => {
+    if (item.pessoa_id === holderId) return;
+    if (!debtorsMap.has(item.pessoa_id)) {
+      debtorsMap.set(item.pessoa_id, { person: getPersonById(item.pessoa_id), total: 0, count: 0 });
+    }
+    const entry = debtorsMap.get(item.pessoa_id);
+    entry.total += item.valor_centavos;
+    entry.count += 1;
+  });
+
+  const debtors = Array.from(debtorsMap.values())
+    .filter((d) => d.person && d.total !== 0)
+    .sort((a, b) => b.total - a.total);
+
+  if (debtors.length) {
+    debtorsBox.classList.remove('hidden');
+    debtorsList.innerHTML = debtors.map((d) => {
+      const cardPaid = state.payments
+        .filter((p) => p.pessoa_id === d.person.id && p.competencia === currentComp && p.cartao_id === card.id)
+        .reduce((acc, p) => acc + p.valor_centavos, 0);
+      const cardBal = Math.max(0, d.total - cardPaid);
+      const statusText = cardPaid > 0
+        ? (cardBal <= 0 ? 'Quitado neste cartão ✓' : `Falta ${formatMoney(cardBal)}`)
+        : `${d.count} item(ns) • ${formatMoney(d.total)}`;
+      return `
+        <div class="card-debtor-pill">
+          <div>
+            <strong>${escapeHtml(d.person.nome)}</strong>
+            <small>${statusText}</small>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" data-open-person-card="${d.person.id}|${card.id}">
+            💬 Cobrar
+          </button>
+        </div>
+      `;
+    }).join('');
+  } else {
+    debtorsBox.classList.add('hidden');
+    debtorsList.innerHTML = '';
+  }
+
   const listEl = document.getElementById('detailCardLaunches');
   listEl.innerHTML = cardItems.length
     ? cardItems.map((i) => renderLaunchRowHtml(i)).join('')
@@ -1112,24 +1222,64 @@ function updateReconcileDiff(appTotalCents) {
 function renderPeopleTab(summary) {
   const grid = document.getElementById('peopleGrid');
   const holder = getHolderPerson();
+  const isCardFiltered = Boolean(peopleCardFilter);
 
-  let rows = Object.values(summary.byPerson).filter((r) => r.person);
+  let rows = Object.values(summary.byPerson)
+    .filter((r) => r.person)
+    .map((r) => {
+      const cardGroups = getPersonCardBreakdown(r);
+      if (!isCardFiltered) {
+        return {
+          ...r,
+          cardGroups,
+          displayItems: r.items,
+          displayTotal: r.total,
+          displayPaid: r.paid,
+          displayBalance: r.balance,
+          generalPaidNote: 0
+        };
+      }
+
+      const filteredItems = r.items.filter((i) => getItemCardKey(i) === peopleCardFilter);
+      const filteredTotal = filteredItems.reduce((acc, i) => acc + i.valor_centavos, 0);
+      const cardPaid = r.payments
+        .filter((p) => (p.cartao_id || NO_CARD_KEY) === peopleCardFilter && p.cartao_id)
+        .reduce((acc, p) => acc + p.valor_centavos, 0);
+      const generalPaid = r.payments
+        .filter((p) => !p.cartao_id)
+        .reduce((acc, p) => acc + p.valor_centavos, 0);
+
+      return {
+        ...r,
+        cardGroups,
+        displayItems: filteredItems,
+        displayTotal: filteredTotal,
+        displayPaid: cardPaid,
+        displayBalance: filteredTotal - cardPaid,
+        generalPaidNote: generalPaid
+      };
+    });
+
+  if (isCardFiltered) {
+    rows = rows.filter((r) => r.displayItems.length > 0);
+  }
 
   if (peopleStatusFilter === 'pending') {
-    rows = rows.filter((r) => r.person.id !== (holder && holder.id) && r.balance > 0);
+    rows = rows.filter((r) => r.person.id !== (holder && holder.id) && r.displayBalance > 0);
   } else if (peopleStatusFilter === 'paid') {
-    rows = rows.filter((r) => r.person.id !== (holder && holder.id) && r.balance <= 0 && r.total > 0);
+    rows = rows.filter((r) => r.person.id !== (holder && holder.id) && r.displayBalance <= 0 && r.displayTotal > 0);
   }
 
   rows.sort((a, b) => {
     const aHolder = holder && a.person.id === holder.id ? 1 : 0;
     const bHolder = holder && b.person.id === holder.id ? 1 : 0;
     if (aHolder !== bHolder) return aHolder - bHolder;
-    return b.balance - a.balance;
+    return b.displayBalance - a.displayBalance;
   });
 
   if (!rows.length) {
-    grid.innerHTML = `<div class="empty-state full-span">Nenhuma pessoa encontrada neste filtro em ${formatCompShort(currentComp)}.</div>`;
+    const cardLabel = isCardFiltered ? ` no cartão ${getCardLabelByKey(peopleCardFilter)}` : '';
+    grid.innerHTML = `<div class="empty-state full-span">Nenhuma pessoa encontrada${escapeHtml(cardLabel)} em ${formatCompShort(currentComp)}.</div>`;
     return;
   }
 
@@ -1137,37 +1287,61 @@ function renderPeopleTab(summary) {
     const isHolder = holder && r.person.id === holder.id;
     let badge = `<span class="badge badge-primary">Titular</span>`;
     if (!isHolder) {
-      if (r.balance <= 0) badge = `<span class="badge badge-success">Quitado ✓</span>`;
-      else if (r.paid > 0) badge = `<span class="badge badge-warning">Parcial</span>`;
+      if (r.displayBalance <= 0) badge = `<span class="badge badge-success">Quitado ✓</span>`;
+      else if (r.displayPaid > 0) badge = `<span class="badge badge-warning">Parcial</span>`;
       else badge = `<span class="badge badge-danger">Pendente</span>`;
     }
 
     const initials = r.person.nome.slice(0, 2).toUpperCase();
+    const clickAttr = isCardFiltered
+      ? `data-open-person-card="${r.person.id}|${peopleCardFilter}"`
+      : `data-open-person="${r.person.id}"`;
+
+    // Quando estiver vendo "Todos os cartões" e a pessoa tiver mais de 1 cartão, mostra atalhos clicáveis de cada cartão
+    const miniCardChipsHtml = (!isCardFiltered && r.cardGroups.length > 1)
+      ? `<div class="person-card-chips-mini">
+          ${r.cardGroups.map((g) => `
+            <button type="button" class="mini-card-btn" data-open-person-card="${r.person.id}|${g.key}" title="Cobrar apenas ${escapeHtml(g.label)}">
+              <span class="chip-dot" style="background:${g.color}"></span>
+              ${escapeHtml(g.label)}: ${formatMoney(g.total)}
+            </button>
+          `).join('')}
+        </div>`
+      : '';
+
+    let footerLeft = 'Ver extrato detalhado';
+    if (r.displayPaid > 0) {
+      footerLeft = `Já pago: ${formatMoney(r.displayPaid)}`;
+    } else if (isCardFiltered && r.generalPaidNote > 0) {
+      footerLeft = `Pix geral no mês: ${formatMoney(r.generalPaidNote)}`;
+    }
+
     return `
-      <article class="person-card" data-open-person="${r.person.id}">
+      <article class="person-card" ${clickAttr}>
         <div class="person-card-top">
           <div class="person-avatar-row">
             <div class="avatar">${escapeHtml(initials)}</div>
             <div>
               <div class="person-name">${escapeHtml(r.person.nome)}</div>
-              <div class="person-count">${r.items.length} item(ns) no mês</div>
+              <div class="person-count">${r.displayItems.length} item(ns)${isCardFiltered ? ' • ' + escapeHtml(getCardLabelByKey(peopleCardFilter)) : ' no mês'}</div>
             </div>
           </div>
           ${badge}
         </div>
         <div class="person-numbers">
           <div>
-            <span>Total do mês</span>
-            <strong>${formatMoney(r.total)}</strong>
+            <span>${isCardFiltered ? 'Total no cartão' : 'Total do mês'}</span>
+            <strong>${formatMoney(r.displayTotal)}</strong>
           </div>
           <div>
             <span>${isHolder ? 'Seu custo' : 'Falta pagar'}</span>
-            <strong class="${!isHolder && r.balance > 0 ? 'text-primary' : 'text-success'}">${formatMoney(isHolder ? r.total : Math.max(0, r.balance))}</strong>
+            <strong class="${!isHolder && r.displayBalance > 0 ? 'text-primary' : 'text-success'}">${formatMoney(isHolder ? r.displayTotal : Math.max(0, r.displayBalance))}</strong>
           </div>
         </div>
+        ${miniCardChipsHtml}
         <div class="person-card-footer">
-          <span>${r.paid > 0 ? `Já pago: ${formatMoney(r.paid)}` : 'Ver extrato detalhado'}</span>
-          <span>Cobrar / Dar baixa →</span>
+          <span>${footerLeft}</span>
+          <span>${isCardFiltered ? 'Cobrar cartão →' : 'Cobrar / Dar baixa →'}</span>
         </div>
       </article>
     `;
@@ -1175,76 +1349,314 @@ function renderPeopleTab(summary) {
 }
 
 // ---------- MODAL DE EXTRATO DA PESSOA & WHATSAPP ----------
-function openPersonDetailModal(personId) {
+function openPersonDetailModal(personId, initialCardKeys = null) {
   activePersonModalId = personId;
-  const summary = getMonthSummary(currentComp);
-  const person = getPersonById(personId);
-  if (!person) return;
-
-  const data = summary.byPerson[personId] || { person, items: [], total: 0, paid: 0, balance: 0, payments: [] };
-
-  document.getElementById('personDetailName').textContent = person.nome;
-  document.getElementById('personDetailComp').textContent = `Competência: ${formatCompFull(currentComp)}`;
-  document.getElementById('pdTotal').textContent = formatMoney(data.total);
-  document.getElementById('pdPaid').textContent = formatMoney(data.paid);
-  document.getElementById('pdBalance').textContent = formatMoney(Math.max(0, data.balance));
+  personModalSelectedCardIds = Array.isArray(initialCardKeys) && initialCardKeys.length
+    ? [...initialCardKeys]
+    : null;
+  personModalIncludeGeneralPayments = false;
 
   document.getElementById('formPayment').classList.add('hidden');
   document.getElementById('payDate').value = getTodayISO();
-  document.getElementById('payAmount').value = data.balance > 0 ? formatMoneyPlain(data.balance) : '';
   document.getElementById('payNote').value = '';
 
-  const parcelados = data.items.filter((i) => !i.is_recorrencia && i.total_parcelas > 1);
-  const avulsos = data.items.filter((i) => !i.is_recorrencia && i.total_parcelas <= 1);
-  const fixos = data.items.filter((i) => i.is_recorrencia);
+  renderPersonDetailModal(true);
+  openModal('modalPersonDetail');
+}
+
+function getPersonModalComputedData() {
+  const summary = getMonthSummary(currentComp);
+  const person = getPersonById(activePersonModalId);
+  if (!person) return null;
+
+  const data = summary.byPerson[activePersonModalId] || {
+    person,
+    items: [],
+    total: 0,
+    paid: 0,
+    balance: 0,
+    payments: []
+  };
+
+  const cardGroups = getPersonCardBreakdown(data);
+  const allKeys = cardGroups.map((g) => g.key);
+
+  let isAllMode = personModalSelectedCardIds === null;
+  let activeKeys = allKeys;
+
+  if (!isAllMode) {
+    const valid = personModalSelectedCardIds.filter((k) => allKeys.includes(k));
+    if (!valid.length || (allKeys.length > 0 && valid.length === allKeys.length)) {
+      isAllMode = true;
+      personModalSelectedCardIds = null;
+      activeKeys = allKeys;
+    } else {
+      activeKeys = valid;
+    }
+  }
+
+  const filteredItems = data.items.filter((i) => activeKeys.includes(getItemCardKey(i)));
+  const filteredTotal = filteredItems.reduce((acc, i) => acc + i.valor_centavos, 0);
+
+  const generalPayments = data.payments.filter((p) => !p.cartao_id);
+  const generalPaid = generalPayments.reduce((acc, p) => acc + p.valor_centavos, 0);
+  const cardSpecificPayments = data.payments.filter((p) => p.cartao_id && activeKeys.includes(p.cartao_id));
+  const otherCardPayments = data.payments.filter((p) => p.cartao_id && !activeKeys.includes(p.cartao_id));
+
+  let applicablePayments = [];
+  if (isAllMode) {
+    applicablePayments = data.payments;
+  } else {
+    applicablePayments = personModalIncludeGeneralPayments
+      ? [...cardSpecificPayments, ...generalPayments]
+      : cardSpecificPayments;
+  }
+
+  const filteredPaid = applicablePayments.reduce((acc, p) => acc + p.valor_centavos, 0);
+  const filteredBalance = filteredTotal - filteredPaid;
+
+  return {
+    person,
+    data,
+    cardGroups,
+    allKeys,
+    isAllMode,
+    activeKeys,
+    filteredItems,
+    filteredTotal,
+    generalPayments,
+    generalPaid,
+    otherCardPayments,
+    applicablePayments,
+    filteredPaid,
+    filteredBalance
+  };
+}
+
+function renderPersonDetailModal(syncPayInputs = false) {
+  const ctx = getPersonModalComputedData();
+  if (!ctx) return;
+
+  const {
+    person,
+    data,
+    cardGroups,
+    isAllMode,
+    activeKeys,
+    filteredItems,
+    filteredTotal,
+    generalPayments,
+    generalPaid,
+    otherCardPayments,
+    applicablePayments,
+    filteredPaid,
+    filteredBalance
+  } = ctx;
+
+  document.getElementById('personDetailName').textContent = person.nome;
+
+  // Subtítulo dinâmico no cabeçalho
+  if (activeKeys.length === 1) {
+    document.getElementById('personDetailComp').textContent =
+      `${formatCompFull(currentComp)} • Cartão: ${getCardLabelByKey(activeKeys[0])}`;
+  } else if (!isAllMode && activeKeys.length > 1) {
+    document.getElementById('personDetailComp').textContent =
+      `${formatCompFull(currentComp)} • ${activeKeys.length} cartões selecionados`;
+  } else {
+    document.getElementById('personDetailComp').textContent = `Competência: ${formatCompFull(currentComp)}`;
+  }
+
+  // Renderiza barra de seleção de cartões
+  const filterSection = document.getElementById('personCardFilterSection');
+  const chipsEl = document.getElementById('personCardChips');
+  const hintEl = document.getElementById('personCardFilterHint');
+  const genPayOpt = document.getElementById('personGeneralPayOption');
+
+  if (cardGroups.length > 0) {
+    filterSection.classList.remove('hidden');
+
+    if (cardGroups.length > 1) {
+      const allChip = `
+        <button type="button" class="chip ${isAllMode ? 'selected' : ''}" data-person-card-chip="__all__">
+          Todos <span class="chip-amount">${formatMoney(data.total)}</span>
+        </button>
+      `;
+      const cardChips = cardGroups.map((g) => {
+        const isSel = !isAllMode && activeKeys.includes(g.key);
+        return `
+          <button type="button" class="chip ${isSel ? 'selected' : ''}" data-person-card-chip="${g.key}">
+            <span class="chip-dot" style="background:${g.color}"></span>
+            ${escapeHtml(g.label)} <span class="chip-amount">${formatMoney(g.total)}</span>
+          </button>
+        `;
+      }).join('');
+      chipsEl.innerHTML = allChip + cardChips;
+      hintEl.textContent = isAllMode
+        ? 'Todos selecionados • Toque em um cartão para cobrar só ele'
+        : `${activeKeys.length} de ${cardGroups.length} selecionado(s) • Toque em outros para combinar ou em "Todos"`;
+    } else {
+      const only = cardGroups[0];
+      chipsEl.innerHTML = `
+        <span class="chip selected" style="cursor:default">
+          <span class="chip-dot" style="background:${only.color}"></span>
+          ${escapeHtml(only.label)} <span class="chip-amount">${formatMoney(only.total)}</span>
+        </span>
+      `;
+      hintEl.textContent = 'Todos os lançamentos deste mês estão neste cartão';
+    }
+
+    if (!isAllMode && generalPayments.length > 0) {
+      genPayOpt.classList.remove('hidden');
+      document.getElementById('chkIncludeGeneralPay').checked = personModalIncludeGeneralPayments;
+      document.getElementById('lblIncludeGeneralPay').textContent =
+        `Abater ${formatMoney(generalPaid)} de pagamento geral (sem cartão) nesta cobrança`;
+    } else {
+      genPayOpt.classList.add('hidden');
+    }
+  } else {
+    filterSection.classList.add('hidden');
+    genPayOpt.classList.add('hidden');
+  }
+
+  // Resumo financeiro dinâmico conforme os cartões selecionados
+  const pdLabel = document.getElementById('pdTotalLabel');
+  if (activeKeys.length === 1) {
+    pdLabel.textContent = `Total (${getCardLabelByKey(activeKeys[0])})`;
+  } else if (!isAllMode) {
+    pdLabel.textContent = `Total selecionado (${activeKeys.length})`;
+  } else {
+    pdLabel.textContent = 'Total devido';
+  }
+
+  document.getElementById('pdTotal').textContent = formatMoney(filteredTotal);
+  document.getElementById('pdPaid').textContent = formatMoney(filteredPaid);
+  document.getElementById('pdBalance').textContent = formatMoney(Math.max(0, filteredBalance));
+
+  // Preenche o dropdown de cartão no formulário de pagamento
+  const payCardSel = document.getElementById('payCardId');
+  const currentPayCardVal = payCardSel.value;
+  payCardSel.innerHTML = `<option value="">Geral (todos os cartões)</option>` +
+    state.cards.map((c) => `<option value="${c.id}">${escapeHtml(c.nome)}</option>`).join('');
+
+  if (syncPayInputs || document.getElementById('formPayment').classList.contains('hidden')) {
+    if (activeKeys.length === 1 && activeKeys[0] !== NO_CARD_KEY) {
+      payCardSel.value = activeKeys[0];
+    } else {
+      payCardSel.value = '';
+    }
+    document.getElementById('payAmount').value = filteredBalance > 0 ? formatMoneyPlain(filteredBalance) : '';
+  } else {
+    payCardSel.value = currentPayCardVal;
+  }
+
+  // Toggle de agrupamento do extrato/texto (quando há 2+ cartões selecionados)
+  const groupWrap = document.getElementById('waGroupModeWrap');
+  if (activeKeys.length > 1) {
+    groupWrap.classList.remove('hidden');
+    document.querySelectorAll('#waGroupModeToggle .seg-btn').forEach((btn) => {
+      btn.classList.toggle('active', (btn.dataset.waGroup === 'card') === personModalGroupByCard);
+    });
+  } else {
+    groupWrap.classList.add('hidden');
+  }
+
+  // Agrupa e renderiza itens na tela
+  const parcelados = filteredItems.filter((i) => !i.is_recorrencia && i.total_parcelas > 1);
+  const avulsos = filteredItems.filter((i) => !i.is_recorrencia && i.total_parcelas <= 1);
+  const fixos = filteredItems.filter((i) => i.is_recorrencia);
+  const selectedGroups = cardGroups.filter((g) => activeKeys.includes(g.key));
 
   const groupsHtml = [];
-  if (parcelados.length) groupsHtml.push(renderStatementGroup('Parcelados', parcelados));
-  if (avulsos.length) groupsHtml.push(renderStatementGroup('Avulsos e Rateios', avulsos));
-  if (fixos.length) groupsHtml.push(renderStatementGroup('Fixos / Assinaturas', fixos));
-  if (data.payments.length) {
+  if (activeKeys.length > 1 && personModalGroupByCard) {
+    selectedGroups.forEach((g) => {
+      const dueTxt = g.card ? ` • Venc. dia ${g.card.dia_vencimento}` : '';
+      groupsHtml.push(`
+        <div class="statement-group">
+          <div class="statement-card-header">
+            <span class="statement-card-title">
+              <span class="chip-dot" style="background:${g.color};width:10px;height:10px"></span>
+              ${escapeHtml(g.label)}<span class="text-muted" style="font-weight:500">${dueTxt}</span>
+            </span>
+            <span class="statement-card-sub">${formatMoney(g.total)}</span>
+          </div>
+          ${g.items.map((item) => {
+            const extra = item.is_recorrencia
+              ? ' (Fixo)'
+              : (item.total_parcelas > 1 ? ` (${item.parcela_atual}/${item.total_parcelas})` : '');
+            const split = item.rateio_total_pessoas > 1 && !item.is_recorrencia ? ' • Rateio' : '';
+            return `
+              <div class="statement-row">
+                <div>
+                  <strong>${escapeHtml(item.descricao)}${extra}</strong>
+                  <span class="text-muted">${split}</span>
+                </div>
+                <strong>${formatMoney(item.valor_centavos)}</strong>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `);
+    });
+  } else {
+    if (parcelados.length) groupsHtml.push(renderStatementGroup('Parcelados', parcelados, activeKeys.length > 1));
+    if (avulsos.length) groupsHtml.push(renderStatementGroup('Avulsos e Rateios', avulsos, activeKeys.length > 1));
+    if (fixos.length) groupsHtml.push(renderStatementGroup('Fixos / Assinaturas', fixos, activeKeys.length > 1));
+  }
+
+  if (applicablePayments.length) {
     groupsHtml.push(`
       <div class="statement-group">
-        <h4>Pagamentos / Antecipações Recebidos</h4>
-        ${data.payments.map((pay) => `
-          <div class="statement-row">
-            <div>
-              <strong>${escapeHtml(pay.observacao || 'Pix recebido')}</strong>
-              <span class="text-muted"> • ${formatDateBR(pay.data)}</span>
+        <h4>Pagamentos / Antecipações Aplicados</h4>
+        ${applicablePayments.map((pay) => {
+          const payCardLabel = pay.cartao_id ? getCardLabelByKey(pay.cartao_id) : 'Geral';
+          return `
+            <div class="statement-row">
+              <div>
+                <strong>${escapeHtml(pay.observacao || 'Pix recebido')}</strong>
+                <span class="text-muted"> • ${formatDateBR(pay.data)} • ${escapeHtml(payCardLabel)}</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <strong class="text-success">-${formatMoney(pay.valor_centavos)}</strong>
+                <button type="button" class="icon-btn icon-btn-danger" data-delete-payment="${pay.id}" title="Estornar pagamento">✕</button>
+              </div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px">
-              <strong class="text-success">-${formatMoney(pay.valor_centavos)}</strong>
-              <button type="button" class="icon-btn icon-btn-danger" data-delete-payment="${pay.id}" title="Estornar pagamento">✕</button>
-            </div>
-          </div>
-        `).join('')}
+          `;
+        }).join('')}
+      </div>
+    `);
+  }
+
+  if (!isAllMode && otherCardPayments.length > 0) {
+    const otherSum = otherCardPayments.reduce((acc, p) => acc + p.valor_centavos, 0);
+    groupsHtml.push(`
+      <div class="statement-note">
+        Esta pessoa também possui ${formatMoney(otherSum)} em pagamento(s) vinculado(s) a outro(s) cartão(ões) neste mês.
       </div>
     `);
   }
 
   document.getElementById('personStatementContent').innerHTML = groupsHtml.length
     ? groupsHtml.join('')
-    : `<div class="empty-state">Sem lançamentos nesta competência.</div>`;
+    : `<div class="empty-state">Sem lançamentos para os cartões selecionados nesta competência.</div>`;
 
-  const waText = buildWhatsappMessage(person, data, parcelados, avulsos, fixos);
+  const waText = buildWhatsappMessage(ctx, selectedGroups, parcelados, avulsos, fixos);
   document.getElementById('whatsappTextPreview').textContent = waText;
-
-  openModal('modalPersonDetail');
 }
 
-function renderStatementGroup(title, items) {
+function renderStatementGroup(title, items, showCardName = true) {
   return `
     <div class="statement-group">
       <h4>${title}</h4>
       ${items.map((item) => {
         const card = getCardById(item.cartao_id);
         const extra = item.total_parcelas > 1 ? ` (${item.parcela_atual}/${item.total_parcelas})` : '';
-        const split = item.rateio_total_pessoas > 1 && !item.is_recorrencia ? ` • Rateio` : '';
+        const split = item.rateio_total_pessoas > 1 && !item.is_recorrencia ? ' • Rateio' : '';
+        const cardPart = showCardName && card ? ` • ${escapeHtml(card.nome)}` : '';
         return `
           <div class="statement-row">
             <div>
               <strong>${escapeHtml(item.descricao)}${extra}</strong>
-              <span class="text-muted"> • ${escapeHtml(card ? card.nome : '')}${split}</span>
+              <span class="text-muted">${cardPart}${split}</span>
             </div>
             <strong>${formatMoney(item.valor_centavos)}</strong>
           </div>
@@ -1254,39 +1666,79 @@ function renderStatementGroup(title, items) {
   `;
 }
 
-function buildWhatsappMessage(person, data, parcelados, avulsos, fixos) {
-  const lines = [`*Resumo de ${formatCompFull(currentComp)} — ${person.nome}*`, ''];
+function buildWhatsappMessage(ctx, selectedGroups, parcelados, avulsos, fixos) {
+  const { person, activeKeys, isAllMode, filteredTotal, filteredPaid, filteredBalance } = ctx;
+  const lines = [`*Resumo de ${formatCompFull(currentComp)} — ${person.nome}*`];
 
-  if (parcelados.length) {
-    lines.push('*Parcelados:*');
-    parcelados.forEach((i) => {
-      lines.push(`• ${i.descricao} (${i.parcela_atual}/${i.total_parcelas}): ${formatMoney(i.valor_centavos)}`);
+  if (activeKeys.length === 1) {
+    const only = selectedGroups[0];
+    if (only && only.card) {
+      lines.push(`*Cartão:* ${only.card.nome} (venc. dia ${only.card.dia_vencimento})`);
+    } else if (only) {
+      lines.push(`*Referência:* ${only.label}`);
+    }
+  } else if (!isAllMode && selectedGroups.length > 1) {
+    lines.push(`*Cartões:* ${selectedGroups.map((g) => g.label).join(', ')}`);
+  }
+  lines.push('');
+
+  if (activeKeys.length > 1 && personModalGroupByCard) {
+    selectedGroups.forEach((g) => {
+      const dueTxt = g.card ? ` (venc. dia ${g.card.dia_vencimento})` : '';
+      lines.push(`*💳 ${g.label}${dueTxt}*`);
+      g.items.forEach((i) => {
+        const parc = i.is_recorrencia
+          ? ' (Fixo)'
+          : (i.total_parcelas > 1 ? ` (${i.parcela_atual}/${i.total_parcelas})` : '');
+        const splitInfo = !i.is_recorrencia && i.rateio_total_pessoas > 1 ? ` (1/${i.rateio_total_pessoas})` : '';
+        lines.push(`• ${i.descricao}${parc}${splitInfo}: ${formatMoney(i.valor_centavos)}`);
+      });
+      lines.push(`_Subtotal ${g.label}: ${formatMoney(g.total)}_`);
+      lines.push('');
     });
-    lines.push('');
+  } else {
+    const showCardTag = activeKeys.length > 1;
+    const tagOf = (item) => {
+      if (!showCardTag) return '';
+      const c = getCardById(item.cartao_id);
+      return c ? ` [${c.nome}]` : '';
+    };
+
+    if (parcelados.length) {
+      lines.push('*Parcelados:*');
+      parcelados.forEach((i) => {
+        lines.push(`• ${i.descricao} (${i.parcela_atual}/${i.total_parcelas})${tagOf(i)}: ${formatMoney(i.valor_centavos)}`);
+      });
+      lines.push('');
+    }
+
+    if (avulsos.length) {
+      lines.push('*Avulsos e Rateios:*');
+      avulsos.forEach((i) => {
+        const splitInfo = i.rateio_total_pessoas > 1 ? ` (1/${i.rateio_total_pessoas})` : '';
+        lines.push(`• ${i.descricao}${splitInfo}${tagOf(i)}: ${formatMoney(i.valor_centavos)}`);
+      });
+      lines.push('');
+    }
+
+    if (fixos.length) {
+      lines.push('*Fixos / Assinaturas:*');
+      fixos.forEach((i) => {
+        lines.push(`• ${i.descricao}${tagOf(i)}: ${formatMoney(i.valor_centavos)}`);
+      });
+      lines.push('');
+    }
   }
 
-  if (avulsos.length) {
-    lines.push('*Avulsos e Rateios:*');
-    avulsos.forEach((i) => {
-      const splitInfo = i.rateio_total_pessoas > 1 ? ` (1/${i.rateio_total_pessoas})` : '';
-      lines.push(`• ${i.descricao}${splitInfo}: ${formatMoney(i.valor_centavos)}`);
-    });
-    lines.push('');
-  }
+  const totalLabel = activeKeys.length === 1 && selectedGroups[0]
+    ? `*Total (${selectedGroups[0].label}):*`
+    : '*Total:*';
 
-  if (fixos.length) {
-    lines.push('*Fixos / Assinaturas:*');
-    fixos.forEach((i) => {
-      lines.push(`• ${i.descricao}: ${formatMoney(i.valor_centavos)}`);
-    });
-    lines.push('');
+  lines.push(`${totalLabel} ${formatMoney(filteredTotal)}`);
+  if (filteredPaid > 0) {
+    lines.push(`*Já pago / Adiantado:* -${formatMoney(filteredPaid)}`);
   }
-
-  lines.push(`*Total:* ${formatMoney(data.total)}`);
-  if (data.paid > 0) {
-    lines.push(`*Já pago / Adiantado:* -${formatMoney(data.paid)}`);
-  }
-  lines.push(`*Saldo a pagar:* ${formatMoney(Math.max(0, data.balance))}`);
+  lines.push(`*Saldo a pagar:* ${formatMoney(Math.max(0, filteredBalance))}`);
 
   return lines.join('\n');
 }
@@ -1756,13 +2208,54 @@ function bindEvents() {
     });
   });
 
-  // Filtros de status na aba Pessoas
+  // Filtros de status e cartão na aba Pessoas
   document.getElementById('peopleStatusFilters').addEventListener('click', (e) => {
     const pill = e.target.closest('.pill');
     if (!pill) return;
     peopleStatusFilter = pill.dataset.status;
     document.querySelectorAll('#peopleStatusFilters .pill').forEach((p) => p.classList.toggle('active', p === pill));
     renderPeopleTab(getMonthSummary(currentComp));
+  });
+
+  document.getElementById('peopleCardFilter').addEventListener('change', (e) => {
+    peopleCardFilter = e.target.value;
+    renderPeopleTab(getMonthSummary(currentComp));
+  });
+
+  // Seletor de cartões dentro do Modal da Pessoa (Todos / 1 específico / combinação de alguns)
+  document.getElementById('personCardChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-person-card-chip]');
+    if (!chip) return;
+    const key = chip.dataset.personCardChip;
+    const ctx = getPersonModalComputedData();
+    if (!ctx) return;
+
+    if (key === '__all__') {
+      personModalSelectedCardIds = null;
+    } else if (personModalSelectedCardIds === null) {
+      // Estava em "Todos": clicar em um cartão isola apenas esse cartão
+      personModalSelectedCardIds = [key];
+    } else if (personModalSelectedCardIds.includes(key)) {
+      const next = personModalSelectedCardIds.filter((k) => k !== key);
+      personModalSelectedCardIds = next.length ? next : null;
+    } else {
+      const next = [...personModalSelectedCardIds, key];
+      personModalSelectedCardIds = next.length >= ctx.allKeys.length ? null : next;
+    }
+
+    renderPersonDetailModal(true);
+  });
+
+  document.getElementById('chkIncludeGeneralPay').addEventListener('change', (e) => {
+    personModalIncludeGeneralPayments = e.target.checked;
+    renderPersonDetailModal(true);
+  });
+
+  document.getElementById('waGroupModeToggle').addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    personModalGroupByCard = btn.dataset.waGroup === 'card';
+    renderPersonDetailModal(false);
   });
 
   // Conferência de Fatura (Modo Diferença)
@@ -1962,10 +2455,9 @@ function bindEvents() {
   });
 
   document.getElementById('btnFillFullBalance').addEventListener('click', () => {
-    const summary = getMonthSummary(currentComp);
-    const data = summary.byPerson[activePersonModalId];
-    if (data && data.balance > 0) {
-      document.getElementById('payAmount').value = formatMoneyPlain(data.balance);
+    const ctx = getPersonModalComputedData();
+    if (ctx && ctx.filteredBalance > 0) {
+      document.getElementById('payAmount').value = formatMoneyPlain(ctx.filteredBalance);
     }
   });
 
@@ -1977,18 +2469,25 @@ function bindEvents() {
       return;
     }
 
+    const payCardId = document.getElementById('payCardId').value || null;
+    const noteRaw = document.getElementById('payNote').value.trim();
+    const defaultNote = payCardId ? `Pix (${getCardLabelByKey(payCardId)})` : 'Pix recebido';
+
     state.payments.push({
       id: uid('pay'),
       pessoa_id: activePersonModalId,
       competencia: currentComp,
+      cartao_id: payCardId,
       data: document.getElementById('payDate').value || getTodayISO(),
       valor_centavos: cents,
-      observacao: document.getElementById('payNote').value.trim() || 'Pix recebido'
+      observacao: noteRaw || defaultNote
     });
 
     saveState();
     renderAll();
-    openPersonDetailModal(activePersonModalId);
+    document.getElementById('formPayment').classList.add('hidden');
+    document.getElementById('payNote').value = '';
+    renderPersonDetailModal(true);
     showToast('Pagamento registrado!');
   });
 
@@ -2167,9 +2666,16 @@ function bindEvents() {
       return;
     }
 
+    const personCardEl = e.target.closest('[data-open-person-card]');
+    if (personCardEl) {
+      const [pid, ckey] = personCardEl.dataset.openPersonCard.split('|');
+      openPersonDetailModal(pid, ckey ? [ckey] : null);
+      return;
+    }
+
     const personEl = e.target.closest('[data-open-person]');
     if (personEl) {
-      openPersonDetailModal(personEl.dataset.openPerson);
+      openPersonDetailModal(personEl.dataset.openPerson, null);
       return;
     }
 
@@ -2203,7 +2709,7 @@ function bindEvents() {
       state.payments = state.payments.filter((p) => p.id !== delPayBtn.dataset.deletePayment);
       saveState();
       renderAll();
-      if (activePersonModalId) openPersonDetailModal(activePersonModalId);
+      if (activePersonModalId) renderPersonDetailModal(true);
       showToast('Pagamento removido.');
       return;
     }
