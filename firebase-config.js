@@ -25,6 +25,12 @@ export const firebaseConfig = {
  * IMPORTANTE: a segurança real no servidor fica no arquivo firestore.rules!
  */
 
+export const ALLOWED_EMAILS = [
+  "viniciusamado7@gmail.com",
+  "igorlukas2004@gmail.com",
+  "igluanne13@gmail.com"
+];
+
 
 export function isFirebaseConfigured() {
   return Boolean(
