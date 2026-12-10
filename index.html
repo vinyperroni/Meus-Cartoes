@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Cartões & Rateio — Controle de Faturas</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- TELA DE AUTENTICAÇÃO (FIREBASE) -->
+  <div id="authOverlay" class="auth-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img src="./icon.svg" alt="Ícone Cartões & Rateio" class="auth-logo">
+        <h2 id="authTitle">Cartões & Rateio</h2>
+        <p class="card-subtitle">Sincronize suas faturas, parcelas e cobranças entre PC e celular.</p>
+      </div>
+
+      <div id="authConfigWarning" class="auth-warning hidden">
+        <strong>Firebase ainda não configurado</strong>
+        <p>Preencha suas credenciais no arquivo <code>firebase-config.js</code> para ativar login e sincronização em nuvem, ou continue no modo local abaixo.</p>
+      </div>
+
+      <div id="authFirebaseControls">
+        <button type="button" id="btnGoogleLogin" class="btn btn-google btn-block">
+          <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+            <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"/>
+            <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z"/>
+            <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238A11.91 11.91 0 0 1 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z"/>
+            <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303a12.04 12.04 0 0 1-4.087 5.571l.003-.002 6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z"/>
+          </svg>
+          <span>Entrar com Google</span>
+        </button>
+
+        <div class="auth-divider"><span>ou use e-mail e senha</span></div>
+
+        <form id="formEmailAuth" class="auth-form">
+          <div class="field">
+            <label for="authEmail">E-mail</label>
+            <input type="email" id="authEmail" class="input" placeholder="seu@email.com" autocomplete="email" required>
+          </div>
+          <div class="field">
+            <label for="authPassword">Senha</label>
+            <input type="password" id="authPassword" class="input" placeholder="Mínimo 6 caracteres" autocomplete="current-password" minlength="6" required>
+          </div>
+          <div id="authErrorMsg" class="auth-error hidden"></div>
+          <button type="submit" id="btnEmailSubmit" class="btn btn-primary btn-block">Entrar</button>
+        </form>
+
+        <button type="button" id="btnToggleAuthMode" class="btn-link auth-toggle">
+          Primeiro acesso? Criar conta com e-mail
+        </button>
+      </div>
+
+      <div class="auth-footer">
+        <button type="button" id="btnContinueLocal" class="btn btn-ghost btn-block btn-sm">
+          Continuar sem conta (Modo Local neste dispositivo)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Cabeçalho fixo -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <img src="./icon.svg" alt="Ícone" class="brand-logo">
+          <div>
+            <h1 class="brand-title">Cartões & Rateio</h1>
+            <span class="brand-sub">Faturas, parcelas e cobranças</span>
+          </div>
+        </div>
+
+        <div class="month-switcher" aria-label="Selecionar mês de competência">
+          <button type="button" id="btnPrevMonth" class="icon-btn" title="Mês anterior" aria-label="Mês anterior">‹</button>
+          <button type="button" id="btnCurrentMonth" class="month-label" title="Voltar ao mês atual">Dez/2026</button>
+          <button type="button" id="btnNextMonth" class="icon-btn" title="Próximo mês" aria-label="Próximo mês">›</button>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" id="syncBadge" class="sync-badge sync-local" title="Status da sincronização">
+            💾 Local
+          </button>
+          <button type="button" id="btnThemeToggle" class="icon-btn" title="Alternar tema claro/escuro" aria-label="Alternar tema">🌙</button>
+          <button type="button" id="btnNewDesktop" class="btn btn-primary hide-mobile">+ Novo lançamento</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Conteúdo Principal -->
+    <main class="main-content">
+      <!-- ABA 1: VISÃO GERAL -->
+      <section id="tab-dashboard" class="tab-panel active" aria-labelledby="nav-dashboard">
+        <div class="kpi-grid">
+          <article class="kpi-card kpi-primary">
+            <span class="kpi-label">Total das Faturas (Meus Cartões)</span>
+            <strong class="kpi-value" id="kpiTotalFaturas">R$ 0,00</strong>
+            <span class="kpi-meta" id="kpiTotalFaturasMeta">0 lançamentos no mês</span>
+          </article>
+
+          <article class="kpi-card kpi-success">
+            <span class="kpi-label">A Receber de Terceiros</span>
+            <strong class="kpi-value" id="kpiTerceirosTotal">R$ 0,00</strong>
+            <div class="progress-wrap">
+              <div class="progress-bar"><div class="progress-fill" id="kpiRecebidoBar" style="width:0%"></div></div>
+              <span class="kpi-meta" id="kpiTerceirosMeta">Recebido R$ 0,00 • Falta R$ 0,00</span>
+            </div>
+          </article>
+
+          <article class="kpi-card kpi-accent">
+            <span class="kpi-label">Seu Custo Real Líquido</span>
+            <strong class="kpi-value" id="kpiMeuCusto">R$ 0,00</strong>
+            <span class="kpi-meta" id="kpiMeuCustoMeta">Inclui cartões de terceiros</span>
+          </article>
+        </div>
+
+        <div class="dashboard-grid">
+          <!-- Projeção 6 meses -->
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Projeção dos Próximos 6 Meses</h2>
+                <p class="card-subtitle">Parcelas assumidas + recorrências ativas (clique na barra para abrir o mês)</p>
+              </div>
+              <div class="legend">
+                <span class="legend-item"><i class="dot dot-me"></i> Seu custo</span>
+                <span class="legend-item"><i class="dot dot-other"></i> Terceiros</span>
+              </div>
+            </div>
+            <div id="projectionChart" class="projection-chart"></div>
+          </article>
+
+          <!-- Pendências rápidas -->
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Cobranças Pendentes no Mês</h2>
+                <p class="card-subtitle">Clique em uma pessoa para cobrar no WhatsApp ou dar baixa</p>
+              </div>
+              <button type="button" class="btn-link" data-goto="pessoas">Ver todas →</button>
+            </div>
+            <div id="dashboardPendingList" class="compact-list"></div>
+          </article>
+        </div>
+
+        <!-- Lançamentos do mês -->
+        <article class="card">
+          <div class="card-header wrap-gap">
+            <div>
+              <h2>Lançamentos da Competência</h2>
+              <p class="card-subtitle">Filtre por cartão, pessoa ou descrição</p>
+            </div>
+            <div class="inline-filters">
+              <input type="search" id="searchLaunch" class="input input-sm" placeholder="Buscar descrição...">
+              <select id="filterCard" class="input input-sm">
+                <option value="">Todos os cartões</option>
+              </select>
+              <select id="filterPerson" class="input input-sm">
+                <option value="">Todas as pessoas</option>
+              </select>
+            </div>
+          </div>
+          <div id="monthLaunchesList" class="launches-list"></div>
+        </article>
+      </section>
+
+      <!-- ABA 2: CARTÕES & CONFERÊNCIA -->
+      <section id="tab-cartoes" class="tab-panel" aria-labelledby="nav-cartoes">
+        <div class="section-intro">
+          <div>
+            <h2>Cartões & Conferência de Fatura</h2>
+            <p class="card-subtitle">Selecione um cartão para conferir o valor oficial do banco e lançar a diferença em 1 clique.</p>
+          </div>
+        </div>
+        <div id="cardsGrid" class="cards-grid"></div>
+
+        <!-- Painel de Conferência do Cartão Selecionado -->
+        <article id="cardDetailPanel" class="card hidden">
+          <div class="card-header wrap-gap">
+            <div class="card-title-row">
+              <span id="detailCardDot" class="color-pill"></span>
+              <div>
+                <h2 id="detailCardTitle">Cartão</h2>
+                <p class="card-subtitle" id="detailCardMeta">Fechamento • Vencimento</p>
+              </div>
+            </div>
+            <button type="button" id="btnCloseCardDetail" class="btn btn-ghost btn-sm">Fechar detalhe</button>
+          </div>
+
+          <!-- Modo Conferência por Diferença -->
+          <div class="reconcile-box">
+            <div class="reconcile-header">
+              <strong>Modo Conferência (Controle por Diferença)</strong>
+              <span>Elimina a soma manual de compras miúdas em "Diversos"</span>
+            </div>
+            <div class="reconcile-controls">
+              <div class="field-inline">
+                <label for="inputOfficialTotal">Valor oficial da fatura no banco (R$)</label>
+                <input type="text" id="inputOfficialTotal" class="input" inputmode="decimal" placeholder="Ex: 1.480,50">
+              </div>
+              <div class="reconcile-stats">
+                <div><span>Lançado no app:</span> <strong id="recAppTotal">R$ 0,00</strong></div>
+                <div><span>Diferença:</span> <strong id="recDiffTotal">R$ 0,00</strong></div>
+              </div>
+              <button type="button" id="btnLaunchDiff" class="btn btn-primary" disabled>
+                Lançar diferença como Meus Gastos Variáveis
+              </button>
+            </div>
+          </div>
+
+          <div id="detailCardLaunches" class="launches-list"></div>
+        </article>
+      </section>
+
+      <!-- ABA 3: PESSOAS & COBRANÇA -->
+      <section id="tab-pessoas" class="tab-panel" aria-labelledby="nav-pessoas">
+        <div class="section-intro wrap-gap">
+          <div>
+            <h2>Pessoas & Cobrança</h2>
+            <p class="card-subtitle">Extrato individual, registro de Pix (total ou parcial) e mensagem pronta para WhatsApp.</p>
+          </div>
+          <div class="filter-pills" id="peopleStatusFilters">
+            <button type="button" class="pill active" data-status="all">Todos</button>
+            <button type="button" class="pill" data-status="pending">Pendentes</button>
+            <button type="button" class="pill" data-status="paid">Quitados</button>
+          </div>
+        </div>
+
+        <div id="peopleGrid" class="people-grid"></div>
+      </section>
+
+      <!-- ABA 4: RECORRÊNCIAS & AJUSTES -->
+      <section id="tab-ajustes" class="tab-panel" aria-labelledby="nav-ajustes">
+        <div class="settings-grid">
+          <!-- Conta e Sincronização Firebase -->
+          <article class="card full-span">
+            <div class="card-header wrap-gap">
+              <div>
+                <h2>Conta & Sincronização em Nuvem (Firebase)</h2>
+                <p class="card-subtitle" id="cloudAccountSubtitle">Verificando conexão com o Firebase...</p>
+              </div>
+              <div class="backup-actions" id="cloudAccountActions"></div>
+            </div>
+          </article>
+
+          <!-- Recorrências / Assinaturas -->
+          <article class="card full-span">
+            <div class="card-header wrap-gap">
+              <div>
+                <h2>Recorrências & Assinaturas Fixas</h2>
+                <p class="card-subtitle">Contas mensais (Internet, Assinaturas, Cinemark Club, Aluguel) projetadas automaticamente todo mês.</p>
+              </div>
+              <button type="button" id="btnOpenRecModal" class="btn btn-primary btn-sm">+ Nova recorrência</button>
+            </div>
+            <div id="recurrencesList" class="recurrences-list"></div>
+          </article>
+
+          <!-- Cadastro de Cartões -->
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Meus Cartões e Terceiros</h2>
+                <p class="card-subtitle">Configure fechamento e vencimento</p>
+              </div>
+              <button type="button" id="btnOpenCardModal" class="btn btn-secondary btn-sm">+ Cartão</button>
+            </div>
+            <div id="settingsCardsList" class="compact-list"></div>
+          </article>
+
+          <!-- Cadastro de Pessoas -->
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Pessoas / Devedores</h2>
+                <p class="card-subtitle">Cadastre o WhatsApp para cobrar em 1 toque</p>
+              </div>
+              <button type="button" id="btnOpenPersonModal" class="btn btn-secondary btn-sm">+ Pessoa</button>
+            </div>
+            <div id="settingsPeopleList" class="compact-list"></div>
+          </article>
+
+          <!-- Backup e Exportação -->
+          <article class="card full-span">
+            <div class="card-header">
+              <div>
+                <h2>Backup, Excel e Dados</h2>
+                <p class="card-subtitle">Exporte cópias de segurança em JSON ou planilhas mensais em CSV para Excel a qualquer momento.</p>
+              </div>
+            </div>
+            <div class="backup-actions">
+              <button type="button" id="btnExportJson" class="btn btn-secondary">⬇️ Exportar Backup (.json)</button>
+              <label class="btn btn-secondary file-btn">
+                ⬆️ Importar Backup (.json)
+                <input type="file" id="inputImportJson" accept=".json" hidden>
+              </label>
+              <button type="button" id="btnExportCsv" class="btn btn-secondary">📊 Exportar Mês (.csv / Excel)</button>
+              <button type="button" id="btnRestoreDemo" class="btn btn-ghost">♻️ Restaurar Dados de Exemplo</button>
+              <button type="button" id="btnClearLaunches" class="btn btn-danger-outline">🗑️ Limpar Lançamentos (Começar do Zero)</button>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <!-- Barra de Navegação Inferior (Mobile) -->
+    <nav class="bottom-nav" aria-label="Navegação principal">
+      <button type="button" id="nav-dashboard" class="nav-item active" data-tab="dashboard">
+        <span class="nav-icon">📊</span>
+        <span>Resumo</span>
+      </button>
+      <button type="button" id="nav-cartoes" class="nav-item" data-tab="cartoes">
+        <span class="nav-icon">💳</span>
+        <span>Cartões</span>
+      </button>
+      <button type="button" id="btnFab" class="fab" aria-label="Novo lançamento" title="Novo lançamento">+</button>
+      <button type="button" id="nav-pessoas" class="nav-item" data-tab="pessoas">
+        <span class="nav-icon">👥</span>
+        <span>Cobranças</span>
+      </button>
+      <button type="button" id="nav-ajustes" class="nav-item" data-tab="ajustes">
+        <span class="nav-icon">⚙️</span>
+        <span>Ajustes</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL 1: NOVO LANÇAMENTO INTELIGENTE -->
+  <div id="modalLaunch" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalLaunchTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3 id="modalLaunchTitle">Novo Lançamento</h3>
+        <button type="button" class="icon-btn" data-close-modal="modalLaunch" aria-label="Fechar">✕</button>
+      </div>
+      <form id="formLaunch" class="modal-body">
+        <div class="form-row-2">
+          <div class="field">
+            <label for="launchAmount">Valor Total (R$)</label>
+            <input type="text" id="launchAmount" class="input input-money" inputmode="decimal" placeholder="0,00" required>
+          </div>
+          <div class="field">
+            <label for="launchType">Tipo</label>
+            <select id="launchType" class="input">
+              <option value="compra">Compra normal</option>
+              <option value="estorno">Estorno / Crédito (-)</option>
+              <option value="juros">Juros / Encargos</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="field">
+            <label for="launchDesc">Descrição</label>
+            <input type="text" id="launchDesc" class="input" placeholder="Ex: Atakarejo, Celular, Cinema..." required>
+          </div>
+          <div class="field">
+            <label for="launchCategory">Categoria</label>
+            <select id="launchCategory" class="input">
+              <option value="Mercado">Mercado</option>
+              <option value="Casa">Casa / Contas</option>
+              <option value="Lazer">Lazer / Cinema</option>
+              <option value="Farmácia">Farmácia / Saúde</option>
+              <option value="Compras">Compras / Vestuário</option>
+              <option value="Transporte">Transporte / 99 / Uber</option>
+              <option value="Pets">Pets / Ração</option>
+              <option value="Empréstimo">Empréstimo</option>
+              <option value="Outros">Outros</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Cartão</label>
+          <div id="launchCardChips" class="chip-group"></div>
+        </div>
+
+        <div class="form-row-3">
+          <div class="field">
+            <label for="launchDate">Data da compra</label>
+            <input type="date" id="launchDate" class="input" required>
+          </div>
+          <div class="field">
+            <label for="launchFirstComp">1ª Fatura (Competência)</label>
+            <input type="month" id="launchFirstComp" class="input" required>
+          </div>
+          <div class="field">
+            <label for="launchInstallments">Parcelas (1x a 36x)</label>
+            <input type="number" id="launchInstallments" class="input" min="1" max="36" value="1" required>
+          </div>
+        </div>
+
+        <div id="installmentPreview" class="info-banner">1x à vista na fatura selecionada.</div>
+
+        <div class="field">
+          <div class="field-header-inline">
+            <label>Quem paga? (selecione 1 ou mais para rateio)</label>
+            <div id="splitModeToggle" class="segmented hidden">
+              <button type="button" class="seg-btn active" data-split="equal">Dividir igual</button>
+              <button type="button" class="seg-btn" data-split="custom">Personalizado</button>
+            </div>
+          </div>
+          <div id="launchPeopleChips" class="chip-group"></div>
+        </div>
+
+        <div id="customSplitContainer" class="custom-split-box hidden"></div>
+        <div id="splitPreview" class="split-summary"></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modalLaunch">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar lançamento</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 2: EXTRATO DA PESSOA & WHATSAPP -->
+  <div id="modalPersonDetail" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="personDetailName">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="personDetailName">Extrato</h3>
+          <span id="personDetailComp" class="card-subtitle">Competência</span>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal="modalPersonDetail" aria-label="Fechar">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="person-summary-bar">
+          <div><span>Total devido</span><strong id="pdTotal">R$ 0,00</strong></div>
+          <div><span>Pago / Adiantado</span><strong id="pdPaid" class="text-success">R$ 0,00</strong></div>
+          <div><span>Saldo a pagar</span><strong id="pdBalance" class="text-primary">R$ 0,00</strong></div>
+        </div>
+
+        <div class="action-bar-person">
+          <button type="button" id="btnCopyWhatsapp" class="btn btn-primary">📋 Copiar cobrança</button>
+          <button type="button" id="btnSendWhatsapp" class="btn btn-success">💬 Enviar no WhatsApp</button>
+          <button type="button" id="btnTogglePayForm" class="btn btn-secondary">💸 Registrar Pix / Baixa</button>
+        </div>
+
+        <!-- Formulário inline de pagamento/antecipação -->
+        <form id="formPayment" class="inline-pay-box hidden">
+          <div class="form-row-3">
+            <div class="field">
+              <label for="payAmount">Valor recebido (R$)</label>
+              <input type="text" id="payAmount" class="input" inputmode="decimal" required>
+            </div>
+            <div class="field">
+              <label for="payDate">Data do Pix</label>
+              <input type="date" id="payDate" class="input" required>
+            </div>
+            <div class="field">
+              <label for="payNote">Observação</label>
+              <input type="text" id="payNote" class="input" placeholder="Ex: Pix parcial, Antecipação...">
+            </div>
+          </div>
+          <div class="inline-pay-actions">
+            <button type="button" id="btnFillFullBalance" class="btn btn-ghost btn-sm">Preencher saldo total</button>
+            <button type="submit" class="btn btn-success btn-sm">Confirmar recebimento</button>
+          </div>
+        </form>
+
+        <div id="personStatementContent" class="statement-groups"></div>
+
+        <details class="whatsapp-preview-details">
+          <summary>Visualizar prévia do texto de cobrança</summary>
+          <pre id="whatsappTextPreview" class="whatsapp-preview"></pre>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: CADASTRAR / EDITAR CARTÃO -->
+  <div id="modalCard" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalCardTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modalCardTitle">Novo Cartão</h3>
+        <button type="button" class="icon-btn" data-close-modal="modalCard" aria-label="Fechar">✕</button>
+      </div>
+      <form id="formCard" class="modal-body">
+        <input type="hidden" id="cardEditId">
+        <div class="field">
+          <label for="cardName">Nome do Cartão</label>
+          <input type="text" id="cardName" class="input" placeholder="Ex: ELITE, BRADESCO, NEON..." required>
+        </div>
+        <div class="form-row-2">
+          <div class="field">
+            <label for="cardType">Titularidade</label>
+            <select id="cardType" class="input">
+              <option value="proprio">Meu cartão (Próprio)</option>
+              <option value="terceiro">Cartão de terceiro</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cardColor">Cor de destaque</label>
+            <input type="color" id="cardColor" class="input input-color" value="#4f46e5">
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="field">
+            <label for="cardClosingDay">Dia de fechamento</label>
+            <input type="number" id="cardClosingDay" class="input" min="1" max="31" value="9" required>
+          </div>
+          <div class="field">
+            <label for="cardDueDay">Dia de vencimento</label>
+            <input type="number" id="cardDueDay" class="input" min="1" max="31" value="16" required>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modalCard">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar cartão</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 4: CADASTRAR / EDITAR PESSOA -->
+  <div id="modalPerson" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalPersonTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modalPersonTitle">Nova Pessoa</h3>
+        <button type="button" class="icon-btn" data-close-modal="modalPerson" aria-label="Fechar">✕</button>
+      </div>
+      <form id="formPerson" class="modal-body">
+        <input type="hidden" id="personEditId">
+        <div class="field">
+          <label for="personName">Nome</label>
+          <input type="text" id="personName" class="input" placeholder="Ex: Jacqueline, Neto, Igor..." required>
+        </div>
+        <div class="field">
+          <label for="personPhone">WhatsApp (opcional — somente números com DDD)</label>
+          <input type="tel" id="personPhone" class="input" placeholder="Ex: 73999998888">
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modalPerson">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar pessoa</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 5: CADASTRAR RECORRÊNCIA / ASSINATURA -->
+  <div id="modalRecurrence" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalRecTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3 id="modalRecTitle">Nova Recorrência / Assinatura</h3>
+        <button type="button" class="icon-btn" data-close-modal="modalRecurrence" aria-label="Fechar">✕</button>
+      </div>
+      <form id="formRecurrence" class="modal-body">
+        <input type="hidden" id="recEditId">
+        <div class="form-row-2">
+          <div class="field">
+            <label for="recDesc">Descrição</label>
+            <input type="text" id="recDesc" class="input" placeholder="Ex: Internet, Assinaturas, Cinemark Club..." required>
+          </div>
+          <div class="field">
+            <label for="recCard">Cartão / Forma</label>
+            <select id="recCard" class="input"></select>
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="field">
+            <label for="recStartComp">Ativa a partir de</label>
+            <input type="month" id="recStartComp" class="input" required>
+          </div>
+          <div class="field">
+            <label for="recDay">Dia de cobrança</label>
+            <input type="number" id="recDay" class="input" min="1" max="31" value="15" required>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-header-inline">
+            <label>Rateio Mensal por Pessoa</label>
+            <button type="button" id="btnAddRecShare" class="btn btn-secondary btn-sm">+ Adicionar pessoa</button>
+          </div>
+          <div id="recSharesContainer" class="rec-shares-list"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modalRecurrence">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar recorrência</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast de feedback -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

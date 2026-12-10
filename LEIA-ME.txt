@@ -1,0 +1,34 @@
+Cartões & Rateio v2 — Web App / PWA integrado ao Firebase
+=========================================================
+
+Novos arquivos e alterações desta versão:
+- firebase-config.js  -> Cole aqui as chaves do seu projeto Firebase
+- firestore.rules     -> Regras de segurança para publicar no Firestore
+- app.js              -> Agora em ES Modules com Firebase Auth (Google + E-mail/Senha)
+                         e Firestore em tempo real + cache offline (IndexedDB)
+- index.html          -> Tela de login, indicador de sincronização e gestão de conta
+- styles.css          -> Estilos da tela de autenticação e badge de status
+- sw.js               -> Cache v2 que não interfere com chamadas externas do Firebase
+
+PASSO A PASSO PARA ATIVAR O FIREBASE (5 MINUTOS — R$ 0):
+--------------------------------------------------------
+1. Acesse https://console.firebase.google.com/ e clique em "Adicionar projeto".
+2. No menu lateral, clique em "Criação" > "Authentication" > "Vamos começar":
+   - Ative o provedor "Google" e/ou "E-mail/senha".
+   - Em "Settings" > "Authorized domains", adicione o domínio onde você vai hospedar
+     (ex: seuusuario.github.io ou seuapp.vercel.app). Para testes locais, localhost já vem liberado.
+3. No menu lateral, clique em "Criação" > "Firestore Database" > "Criar banco de dados":
+   - Escolha a região mais próxima (ex: southamerica-east1 — São Paulo) e modo de produção.
+   - Na aba "Regras" (Rules), cole o conteúdo do arquivo `firestore.rules` e clique em Publicar.
+4. Clique na engrenagem > "Configurações do projeto" > "Seus aplicativos" > ícone Web (</>).
+   - Registre o app e copie o bloco `firebaseConfig`.
+   - Cole esses valores no arquivo `firebase-config.js`.
+   - (Opcional) Coloque seu e-mail dentro de `ALLOWED_EMAILS = ["seu@email.com"]`.
+
+IMPORTANTE SOBRE EXECUÇÃO LOCAL:
+--------------------------------
+Como esta versão usa ES Modules (`type="module"`) e Firebase Auth, não abra o
+index.html com duplo clique (`file://`). Use:
+- A extensão "Live Server" no VS Code (http://127.0.0.1:5500), OU
+- `python -m http.server 8080` na pasta do projeto e acesse http://localhost:8080, OU
+- Publique direto no GitHub Pages / Vercel / Netlify (HTTPS obrigatório para instalar PWA no celular).

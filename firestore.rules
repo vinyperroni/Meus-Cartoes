@@ -1,0 +1,19 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Cada usuário só lê e escreve os próprios dados em users/{uid}/appData/main
+    match /users/{userId}/{document=**} {
+      allow read, write: if request.auth != null
+                         && request.auth.uid == userId;
+      // Para travar o banco inteiro apenas ao seu e-mail pessoal,
+      // troque o ponto e vírgula acima por:
+      // && request.auth.token.email == "seu.email@gmail.com";
+    }
+
+    // Bloqueia qualquer outro caminho do banco por padrão
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
